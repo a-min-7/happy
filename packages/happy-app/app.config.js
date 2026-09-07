@@ -1,6 +1,24 @@
 const { execFileSync } = require('node:child_process');
 
 const variant = process.env.APP_ENV || 'development';
+const selfhostVariant = process.env.HAPPY_SELFHOST === '1';
+
+// --- Self-host variant (Armin's mnck.ai relay) ---
+// APP_ENV=selfhost + HAPPY_SELFHOST=1
+const selfhostConfig = {
+    name: "Happy (mnck)",
+    bundleId: "ai.mnck.happy",
+    postHogKey: undefined,
+    revenueCatAppleKey: undefined,
+    revenueCatGoogleKey: undefined,
+    revenueCatStripeKey: undefined,
+    elevenLabsAgentId: undefined,
+    associatedDomains: [],
+    easProjectId: undefined,
+    owner: undefined,
+};
+
+// --- Standard variants (unchanged from upstream) ---
 const name = {
     development: "Happy (dev)",
     preview: "Happy (preview)",
@@ -67,7 +85,7 @@ export default {
         userInterfaceStyle: "automatic",
         ios: {
             supportsTablet: true,
-            bundleIdentifier: bundleId,
+            bundleIdentifier: selfhostVariant ? selfhostConfig.bundleId : bundleId,
             config: {
                 usesNonExemptEncryption: false
             },
@@ -75,21 +93,14 @@ export default {
                 NSMicrophoneUsageDescription: "Allow $(PRODUCT_NAME) to access your microphone for voice conversations with AI.",
                 NSLocalNetworkUsageDescription: "Allow $(PRODUCT_NAME) to find and connect to local devices on your network.",
                 NSBonjourServices: ["_http._tcp", "_https._tcp"],
-                // ATS:
-                // - NSAllowsLocalNetworking: lets HTTP fetches reach LAN
-                //   addresses (e.g. self-hosted server at 192.168.x.y) without
-                //   forcing TLS. Production cloud server is HTTPS, so the
-                //   default policy still applies there.
-                // - In dev/preview only, allow arbitrary HTTP loads so a
-                //   developer pointing the app at their machine doesn't have
-                //   to ship a TLS cert just to test attachment uploads.
-                NSAppTransportSecurity: variant === 'production'
+                NSAppTransportSecurity: selfhostVariant || variant === 'production'
                     ? { NSAllowsLocalNetworking: true }
                     : { NSAllowsLocalNetworking: true, NSAllowsArbitraryLoads: true }
             },
-            ...(variant === 'production'
-                ? { associatedDomains: ["applinks:app.happy.engineering"] }
-                : {})
+            ...(selfhostVariant ? {}
+                : (variant === 'production'
+                    ? { associatedDomains: ["applinks:app.happy.engineering"] }
+                    : {}))
         },
         android: {
             adaptiveIcon: {
@@ -111,7 +122,7 @@ export default {
                 "android.permission.READ_MEDIA_IMAGES",
                 "android.permission.READ_MEDIA_VIDEO",
             ],
-            package: bundleId,
+            package: selfhostVariant ? selfhostConfig.bundleId : bundleId,
             googleServicesFile: "./google-services.json",
             intentFilters: variant === 'production' ? [
                 {
@@ -220,10 +231,19 @@ export default {
             router: {
                 root: "./sources/app"
             },
-            eas: {
+            eas: selfhostVariant ? undefined : {
                 projectId: "4558dd3d-cd5a-47cd-bad9-e591a241cc06"
             },
-            app: {
+            app: selfhostVariant ? {
+                postHogKey: selfhostConfig.postHogKey,
+                revenueCatAppleKey: selfhostConfig.revenueCatAppleKey,
+                revenueCatGoogleKey: selfhostConfig.revenueCatGoogleKey,
+                revenueCatStripeKey: selfhostConfig.revenueCatStripeKey,
+                elevenLabsAgentId: selfhostConfig.elevenLabsAgentId,
+                consoleLoggingDefault,
+                buildCommitSha: buildMetadata.commitSha,
+                buildCommitTimestamp: buildMetadata.commitTimestamp,
+            } : {
                 postHogKey: process.env.EXPO_PUBLIC_POSTHOG_API_KEY,
                 revenueCatAppleKey: process.env.EXPO_PUBLIC_REVENUE_CAT_APPLE,
                 revenueCatGoogleKey: process.env.EXPO_PUBLIC_REVENUE_CAT_GOOGLE,
@@ -234,6 +254,6 @@ export default {
                 buildCommitTimestamp: buildMetadata.commitTimestamp,
             }
         },
-        owner: "bulkacorp"
+        ...(selfhostVariant ? {} : { owner: "bulkacorp" })
     }
 };
