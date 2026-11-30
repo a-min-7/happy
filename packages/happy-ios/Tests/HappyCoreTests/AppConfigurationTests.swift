@@ -136,6 +136,19 @@ final class AppConfigurationTests: XCTestCase {
             info["CFBundleShortVersionString"] as? String,
             try plist(.production)["CFBundleShortVersionString"] as? String
         )
+        // Its data plane is the personal relay, not upstream's.
+        let server = try XCTUnwrap(info["HappyDefaultServerURL"] as? String)
+        XCTAssertEqual(try ServerConfig.validate(server).absoluteString, "http://Emmy.local:3005")
+    }
+
+    /// Only the selfhost build names its own server. The three shipped
+    /// variants carry no such key and fall back to
+    /// `ServerConfig.defaultServerURL`, as they always did.
+    func testOnlyTheSelfhostBuildNamesItsOwnServer() throws {
+        for variant in AppVariant.allCases {
+            XCTAssertNil(try plist(variant)["HappyDefaultServerURL"], variant.rawValue)
+        }
+        XCTAssertNotNil(try plist(named: "Info-Selfhost.plist")["HappyDefaultServerURL"])
     }
 
     /// The configuration the plist above belongs to: its own bundle id, its

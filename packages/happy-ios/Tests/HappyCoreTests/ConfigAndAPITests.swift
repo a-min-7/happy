@@ -11,6 +11,23 @@ final class ServerConfigTests: XCTestCase {
         XCTAssertEqual(config.displayHost, "api.cluster-fluster.com")
     }
 
+    func testABuildCanBringItsOwnDefaultServer() throws {
+        let relay = try ServerConfig.validate("http://192.168.1.20:3005/")
+        let plain = ServerConfig(storage: InMemoryKeyValueStore(), defaultServer: relay)
+        XCTAssertEqual(plain.serverURL.absoluteString, "http://192.168.1.20:3005")
+        XCTAssertFalse(plain.isCustomServer, "the build's own server is not a custom one")
+        XCTAssertEqual(plain.displayHost, "192.168.1.20:3005")
+
+        // A custom server still wins, and resetting returns to the build's own.
+        let config = ServerConfig(storage: InMemoryKeyValueStore(), defaultServer: relay)
+        try config.setCustomServerURL("https://relay.example.com")
+        XCTAssertEqual(config.serverURL.absoluteString, "https://relay.example.com")
+        XCTAssertTrue(config.isCustomServer)
+        try config.setCustomServerURL(nil)
+        XCTAssertEqual(config.serverURL, relay)
+        XCTAssertFalse(config.isCustomServer)
+    }
+
     func testCustomServerIsValidatedNormalizedAndResettable() throws {
         let storage = InMemoryKeyValueStore()
         let config = ServerConfig(storage: storage)

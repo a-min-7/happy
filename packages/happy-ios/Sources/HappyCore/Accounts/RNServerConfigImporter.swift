@@ -17,19 +17,22 @@ public enum RNServerConfigImporter {
         return read(directory: documents.appendingPathComponent("mmkv", isDirectory: true))
     }
 
-    public static func read(directory: URL) -> ImportedAccountServer {
+    /// A build that names its own server falls back to that one, not to the
+    /// hosted default: an RN install with no custom server was pointed at
+    /// whatever its build said, and only the build knows it.
+    public static func read(directory: URL, defaultServer: URL = ServerConfig.buildDefaultServerURL()) -> ImportedAccountServer {
         let file = directory.appendingPathComponent("server-config")
         do {
             let data: Data
             do {
                 data = try Data(contentsOf: file)
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-                return .confirmed(ServerConfig.defaultServerURL)
+                return .confirmed(defaultServer)
             }
             let metaURL = directory.appendingPathComponent("server-config.crc")
             let meta = FileManager.default.fileExists(atPath: metaURL.path) ? try Data(contentsOf: metaURL) : nil
             let string = try MMKVStringDecoder.string(forKey: "custom-server-url", data: data, metadata: meta)
-            guard let string, !string.isEmpty else { return .confirmed(ServerConfig.defaultServerURL) }
+            guard let string, !string.isEmpty else { return .confirmed(defaultServer) }
             return .confirmed(try ServerConfig.validate(string))
         } catch {
             return .needsConfirmation
