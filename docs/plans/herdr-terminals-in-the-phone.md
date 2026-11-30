@@ -112,3 +112,71 @@ feature honest and small.
    rest opt-in?
 3. Does the phone need this at all while `herdr-app`'s desktop window already answers "what is
    running", or is the point precisely to answer it away from the desk?
+
+## 9. P2 scope, measured against the existing screen (2026-11-30)
+
+Read, not written. The point of this section is that P2 is smaller than it looks, and one assumption
+in §3 turns out not to apply.
+
+### The decoder needs no change
+
+`MachineRecord.daemonState` is already a decrypted `JSONValue?` — `Records.swift:117` stores it and
+`RecordDecoder.swift:59` fills it by decrypting the blob. Nothing on the phone knows what is inside;
+so a new key travels through sync, storage and decryption without a wire or store change. P2 touches
+the model, one screen section, two strings and tests. If a future reader expects to add a field to
+`Updates.swift`, that is the wrong file.
+
+### Where the rows go
+
+`MachineScreen.rebuild()` assembles `[daemonGroup, cliGroup?, sessionsGroup?, machineGroup,
+dangerZone]` (`MachineScreen.swift:110-116`). A `terminalsGroup` slots **after `cliGroup` and before
+the recent sessions**: "what is running now" outranks "what ran recently". A group is
+`ItemGroupView(title:rows:)` with `ItemRowView(title:subtitle:)`, so the section is one function
+next to `sessionsGroup` (`:195`).
+
+### The model
+
+`MachineDetailsModel` (`SessionInfoModel.swift:201`) gains `terminals: [Terminal]`, a nested struct
+carrying the same nine fields §3 lists. It is parsed in the initializer from
+`machine.daemonState?["terminals"]`; absent, `null` or malformed yields an empty array, which is what
+an older daemon sends. The screen already rebuilds when the model changes, and the model is
+`Equatable`, so an unchanged list redraws nothing.
+
+### The row
+
+- **Title:** `name`, else the last path component of `cwd`.
+- **Subtitle:** `agent`, then `launcher`/`model` when present, joined by ` · `; the full `cwd` when
+  there is no agent (a bare shell).
+- **Trailing dot:** the existing palette, not a new one — `sessionReadyDot` `#007AFF` for **done**
+  and `sessionBlockedDot` `#FF9500` for **blocked**. Nothing for working or idle, so a screen full of
+  working terminals does not look like a screen full of alarms.
+- **"Done"** follows `labels.md`: `turn > seenTurn`, and when `seenTurn` is absent the row is **not**
+  done — absence is unknown, not zero.
+- **Tap:** nothing in v1. The row is a fact, not a door.
+
+### Ordering
+
+The same rule the daemon's `publishable()` already applies — blocked, then working, then the rest,
+each by most recent change — so the phone and `happy daemon status` cannot disagree about which
+terminal matters.
+
+### Strings
+
+One: `machine.terminals` / "Terminals", in `SecondaryStrings.swift:112`. The group only appears when
+there is at least one row, so no empty-state string is needed.
+
+### Tests
+
+`HappyCoreTests`, next to `SecondarySessionDetailsTests`: a machine whose `daemonState` carries
+terminals produces the rows in order; a machine without the key produces none; a terminal with a
+turn but no `seenTurn` is not "done"; garbage in the key is ignored rather than fatal.
+
+### What is still not in scope
+
+Attaching, input, and the `herdr.seen` write-back (P3). A row that can be tapped but not acted on
+would be a worse lie than a row that is only read.
+
+### Effort
+
+About a day: model and parsing (~60 lines), the section (~30), one string, four tests (~80). The
+builds are the expensive part, and they need the disk the peer is reclaiming.
