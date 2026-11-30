@@ -198,14 +198,19 @@ public struct FileCallHistoryStore: CallHistoryStore {
 
     public func write(_ data: Data) {
         OfflineCallHistoryStore.queue.async { [url] in
-            #if canImport(Darwin)
+            // `.completeFileProtection` is iOS data protection. Guarding on
+            // `canImport(Darwin)` also selected it on macOS, where the atomic
+            // write fails with EPERM and `try?` hid it — history never landed.
+            #if os(iOS)
             try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            #else
+            try? data.write(to: url, options: .atomic)
+            #endif
+            #if canImport(Darwin)
             var excluded = url
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
             try? excluded.setResourceValues(values)
-            #else
-            try? data.write(to: url, options: .atomic)
             #endif
         }
     }
