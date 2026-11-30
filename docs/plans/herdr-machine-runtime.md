@@ -60,11 +60,12 @@ Issues are disabled on this repository, so the gaps the reviews found were recor
 
 What P2 still owes, in order of value:
 
-- **Verify the blocked transition end to end.** Every piece is proven separately — the subscription
-  opens against the live core, `working` is real for our sessions (`app: claude-code`, turn 73), the
-  mapping is unit-tested — but nothing has watched a Happy session flip to `blocked` and shown the
-  request on a phone. Needs the relay, a herdr-hosted session in local mode, and a prompt that asks
-  for permission.
+- ✅ **The blocked transition is verified end to end** (2026-11-30). A Happy session started in a
+  herdr terminal, in local mode, hit Claude Code's trust prompt; within a second the core reported
+  `blocked` and the session's own log said `terminal t2w reported blocked; shown as waiting: true`.
+  What the check also taught: a blocked terminal **refuses ordinary input** (`t2w is blocked
+  (permission)`), so answering one needs the permission path rather than `terminal.send` — worth
+  knowing before anything tries to drive a prompt remotely.
 - **`turn`/`seen` → unread**, which needs a decision first: the phone derives unread locally today.
 - Nothing else from the original P2 table is required to make a lost session, or a waiting one,
   visible.
