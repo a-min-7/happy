@@ -141,14 +141,20 @@ public actor OfflineFile {
         let folder = privateURL
         gate.write {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent(name)
+            // As in FileCallHistoryStore: `.completeFileProtection` is iOS data
+            // protection, and asking for it on macOS fails the atomic write with
+            // EPERM — which `try?` hides, so nothing was ever written there.
+            #if os(iOS)
+            try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            #else
+            try? data.write(to: url, options: .atomic)
+            #endif
             #if canImport(Darwin)
-            var url = folder
+            var excluded = folder
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
-            try? url.setResourceValues(values)
-            try? data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
-            #else
-            try? data.write(to: folder.appendingPathComponent(name), options: .atomic)
+            try? excluded.setResourceValues(values)
             #endif
         }
     }
