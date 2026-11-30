@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GENERATION, USES, type CoreSession, type HelloResult } from './connect';
-import { herdrSessionHost } from './sessionHost';
+import { herdrSessionHost, sessionLabels } from './sessionHost';
 
 const HELLO: HelloResult = {
     core: { id: 'x', name: 'emmy' },
@@ -39,6 +39,20 @@ function fakeCore(record: Record<string, unknown> = { pid: 4242 }): FakeCore {
     };
     return core;
 }
+
+describe('sessionLabels', () => {
+    it('names the machine the daemon runs on when the caller sends none', () => {
+        expect(sessionLabels({}, 'daemon-machine')).toEqual({ 'happy.machine': 'daemon-machine' });
+    });
+
+    it('prefers the machine the caller asked for', () => {
+        expect(sessionLabels({ machineId: 'asked-for' }, 'daemon-machine')).toEqual({ 'happy.machine': 'asked-for' });
+    });
+
+    it('adds the session only when the spawn already had one', () => {
+        expect(sessionLabels({ sessionId: 'abc' }, 'm')).toEqual({ 'happy.machine': 'm', 'happy.session': 'abc' });
+    });
+});
 
 describe('herdrSessionHost', () => {
     it('runs the session as a kept terminal and reports address and pid', async () => {

@@ -45,6 +45,23 @@ export interface StartedSession {
     pid: number;
 }
 
+/**
+ * The labels a hosted session carries. `happy.machine` falls back to the
+ * daemon's own id because no caller sends one (measured: the phone's
+ * `spawn-in-directory` RPC arrives without it, and `/spawn-session` neither
+ * accepts nor forwards one), so requiring it would leave every session
+ * unlabelled. `happy.session` only exists when the spawn already had an id;
+ * a fresh session is named by the session itself.
+ */
+export function sessionLabels(
+    request: { sessionId?: string; machineId?: string },
+    daemonMachineId: string,
+): Record<string, string> {
+    const labels: Record<string, string> = { 'happy.machine': request.machineId ?? daemonMachineId };
+    if (request.sessionId) labels['happy.session'] = request.sessionId;
+    return labels;
+}
+
 export type Connect = (options: ConnectOptions) => Promise<CoreSession>;
 
 export interface SessionHostOptions {

@@ -6,7 +6,8 @@ import axios from 'axios';
 import { ApiClient } from '@/api/api';
 import { TrackedSession, SessionEncryptionData } from './types';
 import { findCore } from '@/herdr/core';
-import { herdrSessionHost, type SessionHost } from '@/herdr/sessionHost';
+import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessionHost';
+import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -217,6 +218,9 @@ export async function startDaemon(): Promise<void> {
 
     // Ensure auth and machine registration BEFORE anything else
     const { credentials, machineId } = await authAndSetupMachineIfNeeded();
+    // Which herdr terminal each session runs in, keyed by pid so a stop after
+    // a daemon restart still reaches the terminal instead of leaving it behind.
+    const herdrTerminals = loadTerminalRegistry(join(configuration.happyHomeDir, 'herdr-terminals.json'));
     logger.debug('[DAEMON RUN] Auth and machine setup complete');
 
     // Setup state - key by PID
@@ -340,7 +344,9 @@ export async function startDaemon(): Promise<void> {
     const spawnSession = async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
       logger.debugLargeJson('[DAEMON RUN] Spawning session', options);
 
-      const { directory, sessionId, machineId, approvedNewDirectoryCreation = true } = options;
+      // `machineId` at this scope is the daemon's own (line above); the option of
+      // the same name is what the caller asked for, so it must not shadow it.
+      const { directory, sessionId, machineId: requestedMachineId, approvedNewDirectoryCreation = true } = options;
       let directoryCreated = false;
 
       try {
@@ -491,9 +497,10 @@ export async function startDaemon(): Promise<void> {
                 'HAPPY_SESSION_HOST=herdr, but herdr-core was not found (HAPPY_HERDR_CORE, PATH, or the usual install directories).'
             };
           }
-          const labels: Record<string, string> = {};
-          if (sessionId) labels['happy.session'] = sessionId;
-          if (machineId) labels['happy.machine'] = machineId;
+          const labels = sessionLabels(
+            { sessionId, machineId: requestedMachineId },
+            machineId
+          );
           // A terminal inherits the core's environment, not the daemon's, so
           // the session's credentials travel with the request.
           const sessionEnv: Record<string, string> = {};
@@ -524,6 +531,7 @@ export async function startDaemon(): Promise<void> {
               : undefined
           };
           pidToTrackedSession.set(started.pid, trackedSession);
+          herdrTerminals.remember(started.pid, started.address);
           logger.debug(`[DAEMON RUN] Spawned in herdr terminal ${started.address}, pid ${started.pid}`);
 
           // Same webhook handshake as the other paths: the session reports
@@ -532,6 +540,13 @@ export async function startDaemon(): Promise<void> {
             const timeout = setTimeout(() => {
               pidToAwaiter.delete(started.pid);
               pidToSpawnFailure.delete(started.pid);
+              // A spawn that is reported as failed must not leave a session
+              // behind: a handled `keep: true` terminal would outlive even
+              // this daemon, with nothing holding a reference to it.
+              void host
+                .kill(started.address)
+                .then(() => herdrTerminals.forget(started.pid))
+                .catch((error) => logger.debug(`[DAEMON RUN] Could not stop the timed-out terminal ${started.address}:`, error));
               logger.debug(`[DAEMON RUN] Session webhook timeout for pid ${started.pid} (herdr ${started.address})`);
               resolve({
                 type: 'error',
@@ -1008,17 +1023,19 @@ export async function startDaemon(): Promise<void> {
           stoppingPids.add(pid);
           pidToSpawnFailure.get(pid)?.(`Session ${sessionId} was stopped before connecting.`);
 
-          if (session.herdrAddress) {
+          const herdrAddress = session.herdrAddress ?? herdrTerminals.addressOf(pid);
+          if (herdrAddress) {
             // A herdr session is stopped through its terminal. Falling through
             // to the pid path would kill the process and leave the core's
             // terminal record behind, pointing at nothing. A core that is gone
             // leaves only the process, so that is the fallback.
-            const address = session.herdrAddress;
+            const address = herdrAddress;
             void getHerdrHost()
               .then(async (host) => {
                 if (host) {
                   try {
                     await host.kill(address);
+                    herdrTerminals.forget(pid);
                     return;
                   } catch (error) {
                     logger.debug(`[DAEMON RUN] herdr kill failed for ${sessionId}, falling back to the pid:`, error);
@@ -1091,6 +1108,7 @@ export async function startDaemon(): Promise<void> {
 
     // Handle child process exit — preserve session data for resume
     const onChildExited = (pid: number) => {
+      herdrTerminals.forget(pid);
       pidToSpawnFailure.get(pid)?.(`Session process ${pid} exited before connecting.`);
       stoppingPids.delete(pid);
       registeringPids.delete(pid);
