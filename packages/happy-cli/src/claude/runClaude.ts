@@ -398,11 +398,15 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // terminal this process runs in (`HC_TERMINAL_ID`, set by the core) is
     // watched, and only while the session is local.
     const herdrTerminal = process.env.HC_TERMINAL_ID;
+    // Kept so the cleanup path can close it: the connection outlives every
+    // turn otherwise, and a long session would hold it until it exits.
+    let herdrCoreSession: { close: () => void } | null = null;
     if (herdrTerminal) {
         void (async () => {
             const core = await findCore();
             if (!core) return;
             const coreSession = await connectCore({ bin: core.path });
+            herdrCoreSession = coreSession;
             await watchTerminalState(coreSession, herdrTerminal, (state) => {
                 const blocked = state === 'blocked' && currentRunMode === 'local';
                 session.updateAgentState((current) => applyTerminalBlocked(current, blocked));
@@ -938,6 +942,10 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
 
             // Stop the remote JSONL scanner (file watchers + intervals).
             await remoteScanner.cleanup();
+
+            // The core connection the terminal watch holds.
+            herdrCoreSession?.close();
+            herdrCoreSession = null;
 
             logger.debug('[START] Cleanup complete, exiting');
             process.exit(0);
