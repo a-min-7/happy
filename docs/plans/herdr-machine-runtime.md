@@ -32,26 +32,28 @@ What the reviews changed, recorded because each is a decision a later reader wou
 - **The terminal address is not persisted.** A daemon restart stops such a session by pid and leaves
   the terminal record for `hc rm`. Accepted for this slice; it is the first of the known gaps below.
 
-### Known gaps for P2
+### The three gaps, closed
 
-Issues are disabled on this repository, so the three gaps the reviews found are recorded here, each
-with the code it lives in.
+Issues are disabled on this repository, so the gaps the reviews found were recorded here. PR #6 closed
+1–3; PR #7 closes the lost-session half of P2.
 
-1. **The terminal address is not persisted.** `TrackedSession.herdrAddress` is in-memory only
-   (`daemon/types.ts`, set at `daemon/run.ts`), so after a restart the stop path takes the pid branch
-   and the core's terminal record is left pointing at nothing. P2's liveness work wants the record's
-   `state` anyway, which is the moment to persist the address and prefer it.
-2. **A webhook timeout leaves the session running.** Both the herdr and tmux paths resolve an error
-   after 15 s while the process (and a `keep: true` terminal) keeps going, unreferenced by the
-   daemon. A spawn that times out should stop what it started; P2's lost-session path is the other
-   case — a session that did start and whose core has since gone.
-3. **`happy.machine` is set on no path today.** The labels are built from the spawn options, and no
-   caller supplies a machine id: the phone's `spawn-in-directory` RPC arrives without one
-   (measured 2026-11-30: `{"agent":"claude","directory":…,"effortLevel":…,"modelMode":…}`), and
-   `/spawn-session` neither accepts nor forwards one (`daemon/controlServer.ts`). The label set came
-   back `{}` on a real spawn. The daemon knows its own machine id, so the fix belongs there — default
-   it at the daemon rather than requiring every caller to send it — and P2 is where the labels start
-   being read, so it should land before then.
+1. ✅ **The terminal address did not survive a restart.** A pid-keyed registry
+   (`src/herdr/terminalRegistry.ts`, in the daemon's home, never the session's record) remembers which
+   terminal each session runs in. A stop reads the terminal back and kills it only when it still runs
+   the pid the entry was recorded for, so a stale entry meeting a reused pid cannot take down someone
+   else's terminal; otherwise it falls back to the pid.
+2. ✅ **A webhook timeout left the session running.** The herdr path now stops the terminal before it
+   answers, with a 2 s bound on the kill so a core that never replies cannot unbound the timeout. The
+   tmux path is unchanged, since it is being removed a release ahead.
+3. ✅ **`happy.machine` was set on no path.** No caller sends a machine id (measured: the phone's
+   `spawn-in-directory` RPC arrives without one), so `sessionLabels()` falls back to the daemon's own.
+4. ✅ **A lost session read as an exited one.** A core that restarts takes its terminals with it; the
+   daemon now asks the core whether it answers, and a session whose core cannot be reached is recorded
+   as lost with that reason, shown by `happy daemon status`. Judging by whether the terminal exists
+   would have been wrong — a session that exits normally closes its own.
+
+What P2 still owes: `status`/`turn` mapped onto `controlledByUser`, requests and unread — the
+human-facing half, none of which is needed to make a loss visible.
 
 Corrections to the record:
 
