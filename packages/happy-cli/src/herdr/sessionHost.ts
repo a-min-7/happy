@@ -43,12 +43,6 @@ export interface SessionHost {
      * registry entry met a reused pid — and the caller must not kill it.
      */
     killOwned(address: string, pid: number): Promise<boolean>;
-    /**
-     * Whether the core still knows this terminal. False means a core that
-     * restarted (or is gone) took it, which is what separates a lost session
-     * from one that exited.
-     */
-    has(address: string): Promise<boolean>;
     close(): void;
 }
 
@@ -129,15 +123,6 @@ export function herdrSessionHost(options: SessionHostOptions): SessionHost {
         async kill(address: string): Promise<void> {
             const core = await connected();
             await core.call('terminal.kill', { terminal: address });
-        },
-        async has(address: string): Promise<boolean> {
-            try {
-                const core = await connected();
-                await core.call('terminal.get', { terminal: address });
-                return true;
-            } catch {
-                return false;
-            }
         },
         async killOwned(address: string, pid: number): Promise<boolean> {
             const core = await connected();
