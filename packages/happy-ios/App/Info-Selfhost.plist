@@ -27,6 +27,12 @@
 	     push and the associated domains — and in its bundle id. -->
 	<key>HappyAppVariant</key>
 	<string>production</string>
+	<!-- The relay this build talks to until someone sets a custom server in
+	     Settings › Server. Only this variant carries the key: the three
+	     shipped builds keep ServerConfig.defaultServerURL (the hosted one).
+	     Change this when the relay moves off the LAN and onto HTTPS. -->
+	<key>HappyDefaultServerURL</key>
+	<string>http://Emmy.local:3005</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
