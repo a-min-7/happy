@@ -118,6 +118,17 @@ describe('herdrSessionHost', () => {
         expect(core.calls).toEqual([{ method: 'terminal.kill', params: { terminal: 't7' } }]);
     });
 
+    it('tells a core that still has the terminal from one that restarted', async () => {
+        const core = fakeCore();
+        const host = herdrSessionHost({ bin: 'hc', connect: async () => core.session });
+        await expect(host.has('t7')).resolves.toBe(true);
+
+        const restarted = fakeCore();
+        restarted.session.call = async () => { throw new Error('no such terminal'); };
+        const gone = herdrSessionHost({ bin: 'hc', connect: async () => restarted.session });
+        await expect(gone.has('t7')).resolves.toBe(false);
+    });
+
     it('kills only when the terminal still runs the pid it was told about', async () => {
         const core = fakeCore({ pid: 4242 });
         const host = herdrSessionHost({ bin: 'hc', connect: async () => core.session });
