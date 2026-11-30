@@ -1020,6 +1020,7 @@
     "machine.lastKnownPid": "Последний известный PID",
     "machine.lastKnownHttpPort": "Последний известный HTTP порт",
     "machine.startedAt": "Запущен в",
+    "machine.terminals": "Терминалы",
     "machine.cliVersion": "Версия CLI",
     "machine.daemonStateVersion": "Версия состояния daemon",
     "machine.activeSessions": {

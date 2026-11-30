@@ -109,6 +109,9 @@ final class MachineViewController: UIViewController {
 
         var sections: [UIView] = [daemonGroup(model)]
         if let cli = model.cliAvailability { sections.append(cliGroup(cli)) }
+        // What runs now outranks what ran recently, so the terminals sit above
+        // the recent sessions.
+        if !model.terminals.isEmpty { sections.append(terminalsGroup(model.terminals)) }
         if !model.recentSessions.isEmpty { sections.append(sessionsGroup(model.recentSessions)) }
         sections.append(machineGroup(model))
         let danger = dangerZone()
@@ -192,8 +195,28 @@ final class MachineViewController: UIViewController {
         return ItemGroupView(title: S.cliAvailability, rows: rows)
     }
 
-    private func sessionsGroup(_ sessions: [MachineDetailsModel.RecentSession]) -> ItemGroupView {
-        ItemGroupView(title: Strings.MachineDetail.sessions, rows: sessions.map { recent in
+    /// The core's terminals: what is running on this machine right now that is
+    /// not a session. The row is a fact, not a door — tapping does nothing,
+    /// because a row that opens an empty chat would be the worse lie.
+    private func terminalsGroup(_ terminals: [MachineTerminal]) -> ItemGroupView {
+        ItemGroupView(title: Strings.MachineDetail.terminals, rows: terminals.map { terminal in
+            let row = ItemRowView(
+                title: terminal.name ?? terminal.folderName,
+                subtitle: terminal.subtitle
+            )
+            row.showsChevron = false
+            // Blue is "done", orange is "blocked" — the same two dots the
+            // session rows use, and nothing for working or idle so a busy
+            // machine is not a wall of alarms.
+            if terminal.isBlocked || terminal.isDone {
+                let tint = terminal.isBlocked ? Palette.sessionBlockedDot : Palette.sessionReadyDot
+                row.trailingView = DetailTrailingIcon(.ionicons("ellipse"), size: 10, tint: tint)
+            }
+            return row
+        })
+    }
+
+    private func sessionsGroup(_ sessions: [MachineDetailsModel.RecentSession]) -> ItemGroupView {        ItemGroupView(title: Strings.MachineDetail.sessions, rows: sessions.map { recent in
             let row = ItemRowView(
                 title: recent.title ?? Strings.Session.newChat,
                 subtitle: recent.subtitle ?? Strings.MachineDetail.unknown

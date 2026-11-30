@@ -921,6 +921,7 @@
     "machine.lastKnownPid": "最後に確認されたPID",
     "machine.lastKnownHttpPort": "最後に確認されたHTTPポート",
     "machine.startedAt": "開始時刻",
+    "machine.terminals": "ターミナル",
     "machine.cliVersion": "CLIバージョン",
     "machine.daemonStateVersion": "デーモン状態バージョン",
     "machine.activeSessions": {

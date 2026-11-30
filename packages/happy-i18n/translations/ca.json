@@ -976,6 +976,7 @@
     "machine.lastKnownPid": "Últim PID conegut",
     "machine.lastKnownHttpPort": "Últim port HTTP conegut",
     "machine.startedAt": "Iniciat a",
+    "machine.terminals": "Terminals",
     "machine.cliVersion": "Versió del CLI",
     "machine.daemonStateVersion": "Versió de l'estat del dimoni",
     "machine.activeSessions": {
