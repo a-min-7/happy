@@ -81,6 +81,13 @@ natively (§5); it cannot be rebased.
 
 ## 5. Reimplement the selfhost variant natively
 
+**Done 2026-11-30** as the `Selfhost` configuration (`packages/happy-ios/docs/SELFHOST.md`): bundle id
+`ai.mnck.happy`, `App/Info-Selfhost.plist` without the upstream service keys or Google client, no
+entitlements file at all (a Personal Team cannot provision push, associated domains or Sign in with
+Apple), `HAPPY_RELEASE_WITHOUT_CALL_AGENT=1`, and variant `production` so Happy Cloud's entry points
+stay hidden. Verified by generating the project with XcodeGen 2.49 and building the `Selfhost`
+configuration for the simulator, then reading the built Info.plist. The original plan follows.
+
 The RN variant changed identity and keys (`app.config.js`): bundle id `ai.mnck.happy`, upstream
 service keys undefined (PostHog, RevenueCat, ElevenLabs), no EAS/owner, production ATS, no
 associated domains, no push entitlement, code signing disabled for a Personal Team.
