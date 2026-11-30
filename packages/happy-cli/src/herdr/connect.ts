@@ -107,6 +107,27 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
         // it is already framed and must not be dropped.
         let handshake: Buffer<ArrayBufferLike> = Buffer.alloc(0);
         let answered = false;
+        let settled = false;
+
+        // Everything the promise attached, so close() and a failed handshake
+        // leave nothing behind on a stream the child may outlive.
+        const detach = (): void => {
+            core.stdout.off('data', onData);
+            core.stdout.off('end', onEnd);
+            core.stdout.off('error', onError);
+            core.stdin.off('error', onStdinError);
+        };
+        const refuse = (error: Error): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(helloTimer);
+            detach();
+            core.kill();
+            rejectHello(error);
+        };
+        // A core that never answers must not hold the caller forever: a
+        // silent `hc connect` looks exactly like a slow one.
+        const helloTimer = setTimeout(() => refuse(new Error(`hc connect did not answer the hello in ${timeoutMs} ms`)), timeoutMs);
 
         const onData = (chunk: Buffer): void => {
             if (answered) {
@@ -116,17 +137,18 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
             handshake = Buffer.concat([handshake, chunk]);
             const newline = handshake.indexOf(0x0a);
             if (newline < 0) return;
-            answered = true;
             const line = handshake.subarray(0, newline).toString('utf8');
             const rest = handshake.subarray(newline + 1);
             handshake = Buffer.alloc(0);
             const reply = parseJson(Buffer.from(line, 'utf8'));
             const hello = reply?.result as HelloResult | undefined;
             if (!hello || typeof hello.generation !== 'number' || !Array.isArray(hello.methods)) {
-                core.kill();
-                rejectHello(new Error(`hc connect did not answer the hello: ${line.slice(0, 200)}`));
+                refuse(new Error(`hc connect did not answer the hello: ${line.slice(0, 200)}`));
                 return;
             }
+            answered = true;
+            settled = true;
+            clearTimeout(helloTimer);
             if (rest.length > 0) {
                 for (const frame of frames.push(Buffer.from(rest))) onFrame(frame);
             }
@@ -137,10 +159,34 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
                     frameHandlers.push(handler);
                 },
                 close() {
+                    detach();
                     failAll(new Error('hc connect closed'));
                     core.kill();
                 },
             });
+        };
+
+        const onEnd = (): void => {
+            if (!answered) {
+                refuse(new Error('hc connect ended before the hello was answered'));
+                return;
+            }
+            failAll(new Error('hc connect ended'));
+        };
+        const onError = (error: Error): void => {
+            if (!answered) {
+                refuse(error);
+                return;
+            }
+            failAll(error);
+        };
+        // A write to a core that has gone raises on stdin, not on the call.
+        const onStdinError = (error: Error): void => {
+            if (!answered) {
+                refuse(error);
+                return;
+            }
+            failAll(error);
         };
 
         const call = (method: string, params: unknown = {}, callTimeoutMs = timeoutMs): Promise<unknown> => {
@@ -159,14 +205,9 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
         };
 
         core.stdout.on('data', onData);
-        core.stdout.on('end', () => {
-            if (!answered) rejectHello(new Error('hc connect ended before the hello was answered'));
-            failAll(new Error('hc connect ended'));
-        });
-        core.stdout.on('error', (error: Error) => {
-            if (!answered) rejectHello(error);
-            failAll(error);
-        });
+        core.stdout.on('end', onEnd);
+        core.stdout.on('error', onError);
+        core.stdin.on('error', onStdinError);
         core.stdin.write(HELLO_REQUEST);
     });
 }
