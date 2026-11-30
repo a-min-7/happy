@@ -71,6 +71,18 @@ describe('herdrSessionHost', () => {
         expect((core.calls[0].params as Record<string, unknown>).size).toBeUndefined();
     });
 
+    it('carries the caller environment, because a terminal inherits the core’s own', async () => {
+        const core = fakeCore();
+        const host = herdrSessionHost({ bin: 'hc', connect: async () => core.session });
+        await host.run({ argv: ['x'], cwd: '/tmp', labels: {}, env: { ANTHROPIC_AUTH_TOKEN: 'secret', TERM: 'dumb' } });
+        expect((core.calls[0].params as Record<string, unknown>).env).toEqual({
+            TERM: 'dumb',
+            COLORTERM: 'truecolor',
+            TERM_PROGRAM: 'herdr',
+            ANTHROPIC_AUTH_TOKEN: 'secret',
+        });
+    });
+
     it('refuses a run the core answered without an address', async () => {
         const core = fakeCore();
         core.session.call = async () => ({});
