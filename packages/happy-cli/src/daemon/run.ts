@@ -1125,22 +1125,23 @@ export async function startDaemon(): Promise<void> {
     };
 
     // Handle child process exit — preserve session data for resume
-    // Asked after the process is gone: if the core no longer knows the
-    // terminal, the core is what ended the session. A core that is reachable
-    // and still has it means the session exited on its own.
+    // The only signal that is about the *core* rather than the session: does
+    // it answer at all? A terminal that is gone proves nothing — a session
+    // exiting normally closes its own — so nothing is inferred from it.
     const noteIfLost = async (pid: number, sessionId: string | undefined, terminal: string): Promise<void> => {
       const host = await getHerdrHost().catch(() => null);
-      let reason: string | null = null;
-      if (!host) {
-        reason = 'the herdr core is unreachable, so this session cannot be reattached';
-      } else if (!(await host.has(terminal).catch(() => false))) {
-        reason = 'the herdr core no longer knows this terminal, so the core restarted';
-      }
-      if (!reason) return;
-      const entry = { sessionId: sessionId ?? `pid-${pid}`, terminal, reason, at: Date.now() };
+      if (host) return;
+      const key = sessionId ?? `pid-${pid}`;
+      if (lostSessions.some((lost) => lost.sessionId === key && lost.terminal === terminal)) return;
+      const entry = {
+        sessionId: key,
+        terminal,
+        reason: 'the herdr core could not be reached, so this session cannot be reattached',
+        at: Date.now(),
+      };
       lostSessions.push(entry);
       if (lostSessions.length > 32) lostSessions.shift();
-      logger.warn(`[DAEMON RUN] Lost session ${entry.sessionId} in ${terminal}: ${reason}`);
+      logger.warn(`[DAEMON RUN] Lost session ${entry.sessionId} in ${terminal}: ${entry.reason}`);
     };
 
     const onChildExited = (pid: number) => {
