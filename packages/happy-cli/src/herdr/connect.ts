@@ -1,0 +1,186 @@
+/**
+ * One `hc connect` to herdr-core: a hello line, then framed JSON-RPC.
+ *
+ * Ported from herdr-app's `src/hc.rs` (`Core::connect` / `Core::call`,
+ * Apache-2.0, © the Herdr authors) and measured against `hc 0.1.22`.
+ * Two properties there are not obvious and both matter:
+ *
+ * - the child answers a hello LINE with one JSON LINE and only then
+ *   switches to the framing `frames.ts` describes, so a client that reads
+ *   before writing waits forever;
+ * - nothing is emitted unprompted — every reply or event answers a request.
+ *
+ * Ids start at 1; the hello uses 0. Channel `RPC_CHANNEL` carries
+ * `{jsonrpc, id, method, params}` and replies are matched by `id`, `error`
+ * rejecting and `result` resolving, as the Rust client does.
+ */
+import { spawn } from 'child_process';
+import type { Readable, Writable } from 'stream';
+import { FrameKind, FrameReader, RPC_CHANNEL, encodeFrame, type Frame } from './frames';
+
+/** The hello the Rust client opens with, byte for byte. */
+export const HELLO_REQUEST = '{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}\n';
+
+/** What the core answers in `result`, as far as this client reads it. */
+export interface HelloResult {
+    core: { id: string; name: string };
+    features: string[];
+    framed: boolean;
+    generation: number;
+    methods: string[];
+}
+
+/** The child `hc connect` runs. Injected, so no test needs the binary. */
+export interface CoreProcess {
+    stdin: Writable;
+    stdout: Readable;
+    kill: () => void;
+}
+
+export type SpawnCore = (bin: string) => CoreProcess;
+
+export interface CoreSession {
+    hello: HelloResult;
+    /** A JSON-RPC call on channel 0, resolved by its id. */
+    call(method: string, params?: unknown, timeoutMs?: number): Promise<unknown>;
+    /** Frames on channels other than RPC, in arrival order. */
+    onFrame(handler: (frame: Frame) => void): void;
+    close(): void;
+}
+
+export interface ConnectOptions {
+    bin: string;
+    spawn?: SpawnCore;
+    /** A call that gets no answer in this long fails. The Rust client uses 10 s. */
+    timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+function defaultSpawn(bin: string): CoreProcess {
+    const child = spawn(bin, ['connect'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // The core's own diagnostics belong somewhere; they must never be mistaken
+    // for protocol output, so they go to stderr untouched.
+    child.stderr.pipe(process.stderr);
+    return { stdin: child.stdin, stdout: child.stdout, kill: () => void child.kill() };
+}
+
+/** Resolves once the hello is answered; the session is framed from there on. */
+export function connectCore(options: ConnectOptions): Promise<CoreSession> {
+    const spawnCore = options.spawn ?? defaultSpawn;
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const core = spawnCore(options.bin);
+
+    const frames = new FrameReader();
+    const frameHandlers: ((frame: Frame) => void)[] = [];
+    const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
+    let nextId = 1;
+    let closed = false;
+
+    const failAll = (error: Error): void => {
+        closed = true;
+        for (const [, reply] of replies) {
+            clearTimeout(reply.timer);
+            reply.reject(error);
+        }
+        replies.clear();
+    };
+
+    const onFrame = (frame: Frame): void => {
+        if (frame.channel !== RPC_CHANNEL) {
+            for (const handler of frameHandlers) handler(frame);
+            return;
+        }
+        const message = parseJson(frame.payload);
+        const id = message?.id;
+        if (typeof id !== 'number') return;
+        const reply = replies.get(id);
+        if (!reply) return;
+        replies.delete(id);
+        clearTimeout(reply.timer);
+        if (message.error !== undefined) reply.reject(new Error(describeError(message.error)));
+        else reply.resolve(message.result ?? null);
+    };
+
+    return new Promise<CoreSession>((resolveHello, rejectHello) => {
+        // Bytes before the first newline are the hello reply; anything after
+        // it is already framed and must not be dropped.
+        let handshake: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+        let answered = false;
+
+        const onData = (chunk: Buffer): void => {
+            if (answered) {
+                for (const frame of frames.push(chunk)) onFrame(frame);
+                return;
+            }
+            handshake = Buffer.concat([handshake, chunk]);
+            const newline = handshake.indexOf(0x0a);
+            if (newline < 0) return;
+            answered = true;
+            const line = handshake.subarray(0, newline).toString('utf8');
+            const rest = handshake.subarray(newline + 1);
+            handshake = Buffer.alloc(0);
+            const reply = parseJson(Buffer.from(line, 'utf8'));
+            const hello = reply?.result as HelloResult | undefined;
+            if (!hello || typeof hello.generation !== 'number' || !Array.isArray(hello.methods)) {
+                core.kill();
+                rejectHello(new Error(`hc connect did not answer the hello: ${line.slice(0, 200)}`));
+                return;
+            }
+            if (rest.length > 0) {
+                for (const frame of frames.push(Buffer.from(rest))) onFrame(frame);
+            }
+            resolveHello({
+                hello,
+                call,
+                onFrame(handler) {
+                    frameHandlers.push(handler);
+                },
+                close() {
+                    failAll(new Error('hc connect closed'));
+                    core.kill();
+                },
+            });
+        };
+
+        const call = (method: string, params: unknown = {}, callTimeoutMs = timeoutMs): Promise<unknown> => {
+            if (closed) return Promise.reject(new Error(`${method}: lost the core`));
+            const id = nextId;
+            nextId += 1;
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    replies.delete(id);
+                    reject(new Error(`${method}: no reply in ${callTimeoutMs} ms`));
+                }, callTimeoutMs);
+                replies.set(id, { resolve, reject, timer });
+                const request = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+                core.stdin.write(encodeFrame(RPC_CHANNEL, FrameKind.data, Buffer.from(request, 'utf8')));
+            });
+        };
+
+        core.stdout.on('data', onData);
+        core.stdout.on('end', () => {
+            if (!answered) rejectHello(new Error('hc connect ended before the hello was answered'));
+            failAll(new Error('hc connect ended'));
+        });
+        core.stdout.on('error', (error: Error) => {
+            if (!answered) rejectHello(error);
+            failAll(error);
+        });
+        core.stdin.write(HELLO_REQUEST);
+    });
+}
+
+function parseJson(payload: Buffer): any {
+    try {
+        return JSON.parse(payload.toString('utf8'));
+    } catch {
+        return null;
+    }
+}
+
+function describeError(error: unknown): string {
+    if (typeof error === 'string') return error;
+    const message = (error as { message?: unknown } | null)?.message;
+    return typeof message === 'string' ? message : JSON.stringify(error);
+}
