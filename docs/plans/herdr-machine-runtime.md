@@ -52,8 +52,22 @@ Issues are disabled on this repository, so the gaps the reviews found were recor
    as lost with that reason, shown by `happy daemon status`. Judging by whether the terminal exists
    would have been wrong — a session that exits normally closes its own.
 
-What P2 still owes: `status`/`turn` mapped onto `controlledByUser`, requests and unread — the
-human-facing half, none of which is needed to make a loss visible.
+5. ✅ **A terminal-blocked session now shows as a request** (PR #8), narrowed after measuring: a herdr
+   terminal in local mode answers its own permissions, so the phone saw an idle chat while the agent
+   waited. A `blocked` terminal becomes an agent-state request keyed `herdr:terminal-blocked`.
+   `controlledByUser` is deliberately **not** written from the terminal: the agent integration owns
+   it, and a terminal view must not second-guess the agent.
+
+What P2 still owes, in order of value:
+
+- **Verify the blocked transition end to end.** Every piece is proven separately — the subscription
+  opens against the live core, `working` is real for our sessions (`app: claude-code`, turn 73), the
+  mapping is unit-tested — but nothing has watched a Happy session flip to `blocked` and shown the
+  request on a phone. Needs the relay, a herdr-hosted session in local mode, and a prompt that asks
+  for permission.
+- **`turn`/`seen` → unread**, which needs a decision first: the phone derives unread locally today.
+- Nothing else from the original P2 table is required to make a lost session, or a waiting one,
+  visible.
 
 Corrections to the record:
 
