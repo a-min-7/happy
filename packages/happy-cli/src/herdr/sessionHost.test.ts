@@ -145,6 +145,17 @@ describe('herdrSessionHost', () => {
         expect(connects).toBe(2);
     });
 
+    it('hands out the same connection it uses, so a watcher need not open a second', async () => {
+        const core = fakeCore();
+        let connects = 0;
+        const host = herdrSessionHost({ bin: 'hc', connect: async () => { connects += 1; return core.session; } });
+        const first = await host.connection();
+        const second = await host.connection();
+        expect(first).toBe(second);
+        expect(connects).toBe(1);
+        expect(first).toBe(core.session);
+    });
+
     it('retries a failed connect exactly once', async () => {
         const core = fakeCore();
         let attempts = 0;
