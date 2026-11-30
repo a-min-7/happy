@@ -105,6 +105,12 @@ export async function listDaemonSessions(): Promise<any[]> {
   return result.children || [];
 }
 
+/** Sessions a vanished herdr core took with it, as the daemon remembers them. */
+export async function listDaemonLostSessions(): Promise<Array<{ sessionId: string; terminal: string; reason: string; at: number }>> {
+  const result = await daemonPost('/list');
+  return Array.isArray(result.lost) ? result.lost : [];
+}
+
 /** Cloud/RPC readiness, distinct from the local control server's health. */
 export type DaemonConnectionStatus = { machineId: string; cliVersion: string; serverUrl: string; connected: boolean };
 

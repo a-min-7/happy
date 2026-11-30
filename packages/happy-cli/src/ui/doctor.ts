@@ -8,7 +8,7 @@
 import chalk from 'chalk'
 import { configuration } from '@/configuration'
 import { readSettings, readCredentials } from '@/persistence'
-import { checkIfDaemonRunningAndCleanupStaleState } from '@/daemon/controlClient'
+import { checkIfDaemonRunningAndCleanupStaleState, listDaemonLostSessions } from '@/daemon/controlClient'
 import { findAllHappyProcesses } from '@/daemon/doctor'
 import { readDaemonState } from '@/persistence'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -83,6 +83,21 @@ export async function runDoctorDaemon(): Promise<void> {
             console.log(chalk.yellow('⚠️  State exists, but daemon readiness could not be confirmed'));
         } else {
             console.log(chalk.red('❌ Daemon is not running'));
+        }
+
+        // A session whose core vanished is not one that exited: say which it
+        // was, because the two send a person looking in different places.
+        try {
+            const lost = await listDaemonLostSessions();
+            if (lost.length > 0) {
+                console.log(chalk.bold('\n🕳️  Lost sessions:'));
+                for (const session of lost) {
+                    console.log(chalk.yellow(`  ${session.sessionId} in ${session.terminal}`));
+                    console.log(chalk.gray(`    ${session.reason}`));
+                }
+            }
+        } catch {
+            // No daemon to ask, or an older one without the field.
         }
 
         if (state) {
