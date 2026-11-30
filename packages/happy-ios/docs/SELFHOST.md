@@ -48,8 +48,9 @@ builds have none and keep `ServerConfig.defaultServerURL` (`https://api.cluster-
 malformed value falls back to the hosted default rather than leaving the app without a server.
 
 Currently pinned to `http://Emmy.local:3005`, the `happy-server` dev server on the LAN. The ATS
-exception above (`NSAllowsLocalNetworking`) is what lets plain HTTP to a `.local` name through.
-Change the value when the relay moves off the LAN and onto HTTPS.
+entry in `App/Info-Selfhost.plist` (`NSAppTransportSecurity` → `NSAllowsLocalNetworking`) is what
+lets plain HTTP to a `.local` name through. Change the value when the relay moves off the LAN and
+onto HTTPS.
 
 The Server screen (`Route.server`, `ServerConfigViewController`) overrides it on a device without a
 rebuild: the value is stored in the `server-config` suite as `custom-server-url`, a value that fails
@@ -65,13 +66,22 @@ be right *before* the scan, which is why it is a build default and not something
 `Tests/HappyCoreTests/AppConfigurationTests.swift`:
 
 - `testTheSelfhostBuildLeavesOutTheUpstreamServices` — the plist stays free of the service keys, the
-  Google client, push and the associated domains, and keeps the production ATS.
+  Google client, push and the associated domains, keeps the production ATS, and names the relay.
 - `testTheSelfhostConfigurationIsWired` — the configuration keeps its own bundle id, Info.plist and
   call-agent flag, and gains no entitlements file or Google client.
 - `testOnlyTheSelfhostBuildNamesItsOwnServer` — the three shipped variants carry no
   `HappyDefaultServerURL`, so pinning the relay cannot leak into them.
+
+`Tests/HappyCoreTests/ConfigAndAPITests.swift`:
+
 - `testABuildCanBringItsOwnDefaultServer` — a build default is not a custom server, a custom one
   still wins over it, and clearing the custom one returns to it.
+- `testTheBuildDefaultComesFromTheInfoPlistKey` — a usable key is taken, and a missing or malformed
+  one falls back to the hosted server.
+
+`Tests/HappyCoreTests/RNServerImportTests.swift`:
+
+- `testAMissingRNConfigConfirmsTheBuildsOwnServer` — the importer's fallback follows the build.
 
 ## Running the relay on a Mac
 
