@@ -8,6 +8,7 @@ import { TrackedSession, SessionEncryptionData } from './types';
 import { findCore } from '@/herdr/core';
 import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessionHost';
 import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
+import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -274,6 +275,42 @@ export async function startDaemon(): Promise<void> {
         herdrHost = findCore().then((core) => (core ? herdrSessionHost({ bin: core.path }) : null));
       }
       return herdrHost;
+    };
+
+    // The core's terminals, for clients that show what runs on this machine.
+    // A terminal is not a session: it has no messages, so it travels in the
+    // daemon state rather than as a session a client would try to open. The
+    // producer runs whenever a core can be reached — not only under
+    // `HAPPY_SESSION_HOST=herdr` — because listing is a read, not a spawn.
+    let terminalRows: TerminalRow[] = [];
+    let terminalWatch: { close: () => void } | null = null;
+    const startTerminalWatch = async (): Promise<void> => {
+      try {
+        const host = await getHerdrHost();
+        if (!host) return;
+        const session = await host.connection();
+        terminalWatch = await watchTerminals(session, (rows) => {
+          terminalRows = rows;
+          // A publish that fails must never reach the event loop as an
+          // unhandled rejection: the rows are a convenience, the sessions are
+          // the daemon's job.
+          try {
+            const publishing = apiMachine.updateDaemonState?.((state: DaemonState | null) => ({
+              ...state,
+              status: state?.status ?? 'running',
+              terminals: rows
+            }));
+            void Promise.resolve(publishing).catch((error) => logger.debug('[DAEMON RUN] Publishing terminals failed:', error));
+          } catch (error) {
+            logger.debug('[DAEMON RUN] Publishing terminals failed:', error);
+          }
+        });
+        logger.debug(`[DAEMON RUN] Watching ${terminalRows.length} terminals in the core`);
+      } catch (error) {
+        // A core that cannot be watched is not a reason to fail the daemon:
+        // the sessions still work, they are simply not listed.
+        logger.debug('[DAEMON RUN] Terminal watch not started:', error);
+      }
     };
 
     // Helper functions
@@ -1175,6 +1212,7 @@ export async function startDaemon(): Promise<void> {
     const { port: controlPort, controlToken, stop: stopControlServer } = await startDaemonControlServer({
       getChildren: getCurrentChildren,
       getLostSessions: () => lostSessions,
+      getTerminals: () => terminalRows,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('happy-cli'),
@@ -1198,6 +1236,11 @@ export async function startDaemon(): Promise<void> {
     };
     writeDaemonState(fileState);
     logger.debug('[DAEMON RUN] Daemon state written');
+
+    // Start the terminal listing behind the daemon, not in front of it: a slow
+    // or missing core must not delay startup, and the watch repairs itself by
+    // re-listing once it is connected.
+    void startTerminalWatch();
 
     // Capture the bundled CLI's mtime at startup so the heartbeat can detect
     // when npm replaces `dist/index.mjs` on disk (= the user ran `npm i -g happy`).
@@ -1352,6 +1395,10 @@ export async function startDaemon(): Promise<void> {
         clearInterval(restartOnStaleVersionAndHeartbeat);
         logger.debug('[DAEMON RUN] Health check interval cleared');
       }
+
+      // Stop following the core's terminals before the connection goes away.
+      terminalWatch?.close();
+      terminalWatch = null;
 
       // Update daemon state before shutting down
       await apiMachine.updateDaemonState((state: DaemonState | null) => ({

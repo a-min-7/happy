@@ -111,6 +111,25 @@ export async function listDaemonLostSessions(): Promise<Array<{ sessionId: strin
   return Array.isArray(result.lost) ? result.lost : [];
 }
 
+export interface DaemonTerminalRow {
+  address: string;
+  cwd: string;
+  name?: string;
+  agent?: string;
+  word?: string;
+  turn: number;
+  seenTurn?: number;
+  launcher?: string;
+  model?: string;
+  since: number;
+}
+
+/** The core's terminals as the daemon last published them; empty when it has none. */
+export async function listDaemonTerminals(): Promise<DaemonTerminalRow[]> {
+  const result = await daemonPost('/terminals');
+  return Array.isArray(result.terminals) ? result.terminals : [];
+}
+
 /** Cloud/RPC readiness, distinct from the local control server's health. */
 export type DaemonConnectionStatus = { machineId: string; cliVersion: string; serverUrl: string; connected: boolean };
 
