@@ -148,6 +148,25 @@ describe('connectCore', () => {
         await expect(session.call('server.stop')).rejects.toThrow(/no reply in 20 ms/);
     });
 
+    it('fails when the hello never comes, rather than hanging', async () => {
+        const core = fakeCore();
+        const pending = connectCore({ bin: 'hc', spawn: () => core.process, timeoutMs: 20 });
+        await expect(pending).rejects.toThrow(/did not answer the hello in 20 ms/);
+        expect(core.killed()).toBe(true);
+    });
+
+    it('refuses a call after close and leaves nothing attached', async () => {
+        const core = fakeCore();
+        const pending = connectCore({ bin: 'hc', spawn: () => core.process });
+        core.hello();
+        const session = await pending;
+        session.close();
+        expect(core.killed()).toBe(true);
+        await expect(session.call('terminal.list')).rejects.toThrow(/lost the core/);
+        expect(core.stdout.listenerCount('data')).toBe(0);
+        expect(core.process.stdin.listenerCount('error')).toBe(0);
+    });
+
     it('fails a pending call when the core goes away', async () => {
         const core = fakeCore();
         const pending = connectCore({ bin: 'hc', spawn: () => core.process });
