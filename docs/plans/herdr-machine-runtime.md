@@ -69,11 +69,17 @@ What P2 still owes, in order of value:
   `terminal.keys` carries no such restriction. An earlier version of this paragraph said answering
   one "needs the permission path rather than `terminal.send`", which was wrong: it needs `send`
   with `force`.
-- **`turn` → unread**, which needs a decision first: the phone derives unread locally today. The
-  core already supplies both halves — `data.turn` on every event, and `status.turn_ended` per
-  transition (`crates/herdr-core/src/status.rs:67`) — so nothing is wanted from it. An earlier
-  version of this plan wrote `herdr.seen`, which does not exist; the `seen` in `notes.rs` is the
-  parent agent's awareness of its children's notes, not a phone's unread state.
+- ✅ **`turn` → unread: decided against** (2026-11-30). The dot already works without the core:
+  `claudeLocal`/`claudeRemote` call `updateThinking` around each turn, `session.ts` sends that as
+  `session-alive`, and the phone's `LocalStore.settle()` turns busy → idle into `unread`. The blocked
+  case is covered too, since PR #8's `herdr:terminal-blocked` entry is an `agentState.requests`
+  member and that is all `hasPendingPermissionRequests` tests. Reading `status.turn_ended` would add
+  a second source for a fact the agent already reports — two things that can disagree, not a gap
+  filled. The core still supplies `data.turn` and `status.turn_ended`
+  (`crates/herdr-core/src/status.rs:67`); it is simply not what unread should read. An earlier
+  version of this plan wrote `herdr.seen`, which does not exist — the `seen` in `notes.rs` is the
+  parent agent's awareness of its children's notes. Read, not run: no dot was observed on a device
+  after a local turn.
 - Nothing else from the original P2 table is required to make a lost session, or a waiting one,
   visible.
 
