@@ -63,10 +63,17 @@ What P2 still owes, in order of value:
 - ✅ **The blocked transition is verified end to end** (2026-11-30). A Happy session started in a
   herdr terminal, in local mode, hit Claude Code's trust prompt; within a second the core reported
   `blocked` and the session's own log said `terminal t2w reported blocked; shown as waiting: true`.
-  What the check also taught: a blocked terminal **refuses ordinary input** (`t2w is blocked
-  (permission)`), so answering one needs the permission path rather than `terminal.send` — worth
-  knowing before anything tries to drive a prompt remotely.
-- **`turn`/`seen` → unread**, which needs a decision first: the phone derives unread locally today.
+  What the check also taught: a blocked terminal **refuses `terminal.send`** (`t2w is blocked
+  (permission)`) — deliberately, since typing would answer its dialog. The escape hatch is
+  `force: true` on the same call (`crates/herdr-core/src/input.rs:471`, documented at `api.rs:112`);
+  `terminal.keys` carries no such restriction. An earlier version of this paragraph said answering
+  one "needs the permission path rather than `terminal.send`", which was wrong: it needs `send`
+  with `force`.
+- **`turn` → unread**, which needs a decision first: the phone derives unread locally today. The
+  core already supplies both halves — `data.turn` on every event, and `status.turn_ended` per
+  transition (`crates/herdr-core/src/status.rs:67`) — so nothing is wanted from it. An earlier
+  version of this plan wrote `herdr.seen`, which does not exist; the `seen` in `notes.rs` is the
+  parent agent's awareness of its children's notes, not a phone's unread state.
 - Nothing else from the original P2 table is required to make a lost session, or a waiting one,
   visible.
 
