@@ -28,4 +28,10 @@ export interface TrackedSession {
   message?: string;
   /** tmux session identifier (format: session:window) */
   tmuxSessionId?: string;
+  /**
+   * The herdr terminal this session runs in, when `HAPPY_SESSION_HOST=herdr`.
+   * A session with an address is stopped through the core; the pid path is
+   * for sessions started before the flag was on.
+   */
+  herdrAddress?: string;
 }

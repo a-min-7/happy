@@ -5,6 +5,8 @@ import axios from 'axios';
 
 import { ApiClient } from '@/api/api';
 import { TrackedSession, SessionEncryptionData } from './types';
+import { findCore } from '@/herdr/core';
+import { herdrSessionHost, type SessionHost } from '@/herdr/sessionHost';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -41,6 +43,50 @@ import { hasPersistedProcessConflict, isPidAlive, machineBootTimeMs } from './se
 /** Shell-escape a string for safe interpolation into tmux commands. */
 function shellescape(s: string): string {
     return "'" + s.replace(/'/g, "'\\''") + "'";
+}
+
+/**
+ * The agent command and its arguments for a daemon-spawned session. One
+ * function for the plain spawn and the herdr host, so the two cannot drift
+ * apart on agents, resume ids or the mode arguments.
+ */
+function sessionLaunchArgs(
+    options: SpawnSessionOptions,
+): { agentCommand: string; args: string[] } | { errorMessage: string } {
+    let agentCommand: string;
+    switch (options.agent) {
+        case 'claude':
+        case undefined:
+            agentCommand = 'claude';
+            break;
+        case 'codex':
+            agentCommand = 'codex';
+            break;
+        case 'gemini':
+            agentCommand = 'gemini';
+            break;
+        case 'openclaw':
+            agentCommand = 'openclaw';
+            break;
+        case 'agy':
+            agentCommand = 'agy';
+            break;
+        default:
+            return {
+                errorMessage: `Unsupported agent type: '${options.agent}'. Please update your CLI to the latest version.`,
+            };
+    }
+    const args = [agentCommand, '--happy-starting-mode', 'remote', '--started-by', 'daemon'];
+    appendDaemonSpawnModeArgs(args, options, agentCommand);
+    // Resume ids attach the new Happy session to a pre-existing provider
+    // conversation created by the fork / duplicate RPC.
+    if (options.resumeClaudeSessionId && agentCommand === 'claude') {
+        args.push('--resume', options.resumeClaudeSessionId);
+    }
+    if (options.resumeCodexThreadId && agentCommand === 'codex') {
+        args.push('--resume', options.resumeCodexThreadId);
+    }
+    return { agentCommand, args };
 }
 
 // Prepare initial metadata
@@ -205,6 +251,20 @@ export async function startDaemon(): Promise<void> {
     // Session spawning awaiter system
     const pidToAwaiter = new Map<number, (session: TrackedSession) => void>();
     const pidToSpawnFailure = new Map<number, (message: string) => void>();
+
+    // The herdr host, when `HAPPY_SESSION_HOST=herdr`. Looked up once: a
+    // missing core is not re-probed per spawn, and the connection is shared
+    // by every spawn and stop. It answers even with the flag off, because a
+    // session started while the flag was on must still be stoppable after a
+    // restart without it.
+    const isHerdrSessionHost = () => process.env.HAPPY_SESSION_HOST === 'herdr';
+    let herdrHost: Promise<SessionHost | null> | null = null;
+    const getHerdrHost = async (): Promise<SessionHost | null> => {
+      if (!herdrHost) {
+        herdrHost = findCore().then((core) => (core ? herdrSessionHost({ bin: core.path }) : null));
+      }
+      return herdrHost;
+    };
 
     // Helper functions
     const getCurrentChildren = () => Array.from(pidToTrackedSession.values());
@@ -409,6 +469,83 @@ export async function startDaemon(): Promise<void> {
           };
         }
 
+        // Herdr hosts the session as a core terminal when the flag is on, so
+        // the session outlives this daemon. There is deliberately no fallback:
+        // a missing core fails the spawn instead of quietly using the old
+        // path, so what the flag promises is what happens.
+        if (isHerdrSessionHost()) {
+          const launch = sessionLaunchArgs(options);
+          if ('errorMessage' in launch) {
+            return {
+              type: 'error',
+              errorMessage: launch.errorMessage
+            };
+          }
+          const host = await getHerdrHost();
+          if (!host) {
+            return {
+              type: 'error',
+              errorMessage:
+                'HAPPY_SESSION_HOST=herdr, but herdr-core was not found (HAPPY_HERDR_CORE, PATH, or the usual install directories).'
+            };
+          }
+          const labels: Record<string, string> = {};
+          if (sessionId) labels['happy.session'] = sessionId;
+          if (machineId) labels['happy.machine'] = machineId;
+          // A terminal inherits the core's environment, not the daemon's, so
+          // the session's credentials travel with the request.
+          const sessionEnv: Record<string, string> = {};
+          for (const [key, value] of Object.entries(buildSessionChildEnvironment(ambientEnvironment, extraEnv))) {
+            if (value !== undefined) {
+              sessionEnv[key] = value;
+            }
+          }
+          const started = await host.run({
+            argv: [
+              'node',
+              '--no-warnings',
+              '--no-deprecation',
+              join(projectPath(), 'dist', 'index.mjs'),
+              ...launch.args
+            ],
+            cwd: directory,
+            labels,
+            env: sessionEnv
+          });
+          const trackedSession: TrackedSession = {
+            startedBy: 'daemon',
+            pid: started.pid,
+            herdrAddress: started.address,
+            directoryCreated,
+            message: directoryCreated
+              ? `The path '${directory}' did not exist. We created a new folder and spawned a new session there.`
+              : undefined
+          };
+          pidToTrackedSession.set(started.pid, trackedSession);
+          logger.debug(`[DAEMON RUN] Spawned in herdr terminal ${started.address}, pid ${started.pid}`);
+
+          // Same webhook handshake as the other paths: the session reports
+          // itself with its pid, and that is what confirms the spawn.
+          return new Promise((resolve) => {
+            const timeout = setTimeout(() => {
+              pidToAwaiter.delete(started.pid);
+              logger.debug(`[DAEMON RUN] Session webhook timeout for pid ${started.pid} (herdr ${started.address})`);
+              resolve({
+                type: 'error',
+                errorMessage: `Session webhook timeout for pid ${started.pid} in herdr terminal ${started.address}`
+              });
+            }, 15_000);
+            pidToAwaiter.set(started.pid, (completedSession) => {
+              clearTimeout(timeout);
+              logger.debug(`[DAEMON RUN] Session ${completedSession.happySessionId} fully spawned with webhook (herdr ${started.address})`);
+              resolve({
+                type: 'success',
+                sessionId: completedSession.happySessionId!
+              });
+            });
+          });
+        }
+
         // Check if tmux is available and should be used
         const tmuxAvailable = await isTmuxAvailable();
         let useTmux = tmuxAvailable;
@@ -532,50 +669,18 @@ export async function startDaemon(): Promise<void> {
           logger.debug(`[DAEMON RUN] Using regular process spawning`);
 
           // Construct arguments for the CLI - support claude, codex, and gemini
-          let agentCommand: string;
-          switch (options.agent) {
-            case 'claude':
-            case undefined:
-              agentCommand = 'claude';
-              break;
-            case 'codex':
-              agentCommand = 'codex';
-              break;
-            case 'gemini':
-              agentCommand = 'gemini';
-              break;
-            case 'openclaw':
-              agentCommand = 'openclaw';
-              break;
-            case 'agy':
-              agentCommand = 'agy';
-              break;
-            default:
-              return {
-                type: 'error',
-                errorMessage: `Unsupported agent type: '${options.agent}'. Please update your CLI to the latest version.`
-              };
-          }
-          const args = [
-            agentCommand,
-            '--happy-starting-mode', 'remote',
-            '--started-by', 'daemon'
-          ];
-          appendDaemonSpawnModeArgs(args, options, agentCommand);
-
-          // Resume ids attach the new Happy session to a pre-existing provider
-          // conversation created by the fork / duplicate RPC.
-          if (options.resumeClaudeSessionId && agentCommand === 'claude') {
-            args.push('--resume', options.resumeClaudeSessionId);
-          }
-          if (options.resumeCodexThreadId && agentCommand === 'codex') {
-            args.push('--resume', options.resumeCodexThreadId);
+          const launch = sessionLaunchArgs(options);
+          if ('errorMessage' in launch) {
+            return {
+              type: 'error',
+              errorMessage: launch.errorMessage
+            };
           }
 
           // TODO: In future, sessionId could be used with --resume to continue existing sessions
           // For now, we ignore it - each spawn creates a new session
           return spawnTrackedHappyProcess({
-            args,
+            args: launch.args,
             cwd: directory,
             env: buildSessionChildEnvironment(ambientEnvironment, extraEnv),
             directoryCreated,
@@ -886,6 +991,17 @@ export async function startDaemon(): Promise<void> {
           }
           stoppingPids.add(pid);
           pidToSpawnFailure.get(pid)?.(`Session ${sessionId} was stopped before connecting.`);
+
+          if (session.herdrAddress) {
+            // A herdr session is stopped through its terminal. Falling through
+            // to the pid path would kill the process and leave the core's
+            // terminal record behind, pointing at nothing.
+            const address = session.herdrAddress;
+            void getHerdrHost()
+              .then((host) => host?.kill(address))
+              .catch((error) => logger.debug(`[DAEMON RUN] herdr kill failed for ${sessionId}:`, error));
+            return true;
+          }
 
           if (session.startedBy === 'daemon' && session.childProcess) {
             // Signal the whole process group, not just the Happy CLI parent.
