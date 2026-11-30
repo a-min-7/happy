@@ -72,3 +72,52 @@ be right *before* the scan, which is why it is a build default and not something
   `HappyDefaultServerURL`, so pinning the relay cannot leak into them.
 - `testABuildCanBringItsOwnDefaultServer` — a build default is not a custom server, a custom one
   still wins over it, and clearing the custom one returns to it.
+
+## Running the relay on a Mac
+
+`packages/happy-server` carries its own development server: PGlite, no Docker, `0.0.0.0:3005`, data
+in `packages/happy-server/data/` (gitignored). On a host without `pnpm`, the same commands run from
+the workspace's own binaries:
+
+```sh
+cd packages/happy-server
+../node_modules/.bin/tsx --env-file=.env.dev ./sources/standalone.ts serve
+```
+
+A pending terminal code can be checked without the app:
+
+```sh
+curl --get --data-urlencode "publicKey=<base64 of the QR key>" http://127.0.0.1:3005/v1/auth/request/status
+# {"status":"pending","supportsV2":true}
+```
+
+## Two traps a real run found (2026-11-30)
+
+**An account pins its own server; the build default only governs new ones.** The pairing flow asks
+*the signed-in account's* server for a terminal code's status, not `ServerConfig`. An account
+inherited from the RN app (its Keychain item survives an install of the same bundle id) is imported
+at first launch with whatever server that launch's build defaulted to. A launch from a build behind
+this change froze `https://api.cluster-fluster.com` into the registry, and the next scan was answered
+by the hosted server — `not_found`, shown to the person as "This code was already used or has
+expired." The code was still `pending` on the relay the whole time. Fix: sign out that account
+(long-press its row in Settings → red **Sign Out**), then scan again; the scan then creates an account
+on the relay the build names.
+
+**Device builds must originate in the GUI session.** `xcodebuild`'s `codesign` step needs the login
+keychain, and a process started from a `Background` launchd session (`launchctl managername` says
+`Background`) cannot reach SecurityAgent: every signature fails with `errSecInternalComponent`, which
+also reproduces on a scratch copy of `/bin/echo` and is not a property of the project. Run the build
+from Terminal.app or Xcode, or hand it there:
+
+```sh
+osascript -e 'tell application "Terminal" to do script "cd '$PWD' && xcodebuild …"'
+```
+
+## Verified end to end (2026-11-30)
+
+On a device (`ai.mnck.happy`, Personal Team): the pinned build reached the relay, `happy auth login`
+against `http://Emmy.local:3005` in an isolated `~/.happy-dev` paired, the daemon registered a machine,
+a session started in a scratch directory appeared on the phone, and a message round-tripped — the
+server suppressed the push because the phone was in the foreground. The hosted server received
+nothing.
+
