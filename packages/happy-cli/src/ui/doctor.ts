@@ -8,7 +8,7 @@
 import chalk from 'chalk'
 import { configuration } from '@/configuration'
 import { readSettings, readCredentials } from '@/persistence'
-import { checkIfDaemonRunningAndCleanupStaleState, listDaemonLostSessions } from '@/daemon/controlClient'
+import { checkIfDaemonRunningAndCleanupStaleState, listDaemonLostSessions, listDaemonTerminals } from '@/daemon/controlClient'
 import { findAllHappyProcesses } from '@/daemon/doctor'
 import { readDaemonState } from '@/persistence'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -98,6 +98,20 @@ export async function runDoctorDaemon(): Promise<void> {
             }
         } catch {
             // No daemon to ask, or an older one without the field.
+        }
+
+        // The core's terminals, which are work on this machine that no session
+        // row can show. Counted here so the producer is visible before any
+        // client reads it.
+        try {
+            const terminals = await listDaemonTerminals();
+            if (terminals.length > 0) {
+                const blocked = terminals.filter((terminal) => terminal.word === 'blocked').length;
+                const waits = blocked > 0 ? `, ${blocked} blocked` : '';
+                console.log(`\n🖥️  Terminals: ${terminals.length}${waits}`);
+            }
+        } catch {
+            // No daemon to ask, or an older one without the endpoint.
         }
 
         if (state) {

@@ -177,7 +177,25 @@ export const DaemonStateSchema = z.object({
     z.union([
       z.enum(['mobile-app', 'cli', 'os-signal', 'unknown']),
       z.string() // Forward compatibility
-    ]).optional()
+    ]).optional(),
+  /**
+   * The herdr core's terminals, when this daemon can reach one. A terminal is
+   * not a session — it has no messages — so it travels here rather than as a
+   * session the client would try to open. Optional and additive: a client that
+   * does not read it ignores it, and a machine without a core never sets it.
+   */
+  terminals: z.array(z.object({
+    address: z.string(),
+    cwd: z.string(),
+    name: z.string().optional(),
+    agent: z.string().optional(),
+    word: z.string().optional(),
+    turn: z.number(),
+    seenTurn: z.number().optional(),
+    launcher: z.string().optional(),
+    model: z.string().optional(),
+    since: z.number()
+  })).optional()
 })
 
 export type DaemonState = z.infer<typeof DaemonStateSchema>

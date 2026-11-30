@@ -16,6 +16,7 @@ import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/regist
 export function createDaemonControlServer({
   getChildren,
   getLostSessions,
+  getTerminals,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -25,6 +26,8 @@ export function createDaemonControlServer({
   getChildren: () => TrackedSession[];
   /** Sessions a vanished core took with it, for `daemon status` and doctor. */
   getLostSessions?: () => Array<{ sessionId: string; terminal: string; reason: string; at: number }>;
+  /** The core's terminals as last published; absent when no core was reached. */
+  getTerminals?: () => Array<{ address: string; cwd: string; name?: string; agent?: string; word?: string; turn: number; seenTurn?: number; launcher?: string; model?: string; since: number }>;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -123,6 +126,28 @@ export function createDaemonControlServer({
           }))
       }
     });
+
+    // The core's terminals, as the daemon's producer last published them.
+    typed.post('/terminals', {
+      schema: {
+        response: {
+          200: z.object({
+            terminals: z.array(z.object({
+              address: z.string(),
+              cwd: z.string(),
+              name: z.string().optional(),
+              agent: z.string().optional(),
+              word: z.string().optional(),
+              turn: z.number(),
+              seenTurn: z.number().optional(),
+              launcher: z.string().optional(),
+              model: z.string().optional(),
+              since: z.number()
+            }))
+          })
+        }
+      }
+    }, async () => ({ terminals: getTerminals?.() ?? [] }));
 
     // Stop specific session
     typed.post('/stop-session', {
