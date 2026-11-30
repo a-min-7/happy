@@ -58,6 +58,14 @@ final class OfflineTests: XCTestCase {
         XCTAssertEqual(file.pictureURL("/v0/b", thumbhash: "x/").lastPathComponent.count, 32)
     }
 
+    func testWhatWasSaidPrivatelyComesBack() {
+        // The call history's folder: the write is the one that silently did
+        // nothing on macOS while it asked for iOS file protection.
+        let file = OfflineFile(directory: directory)
+        file.writePrivate("call-history.json", data: Data("[1]".utf8))
+        XCTAssertEqual(file.readPrivate("call-history.json"), Data("[1]".utf8))
+    }
+
     func testARemovedFolderStaysGoneWhateverWasOnItsWay() async {
         let file = OfflineFile(directory: directory)
         await file.update { $0.config = "a" }
