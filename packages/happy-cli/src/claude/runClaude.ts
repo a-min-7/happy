@@ -38,6 +38,10 @@ import type { Session as ApiSession } from '@/api/types';
 import { getProjectPath } from './utils/path';
 import { readConfiguredClaudeModel } from './utils/claudeSettings';
 import { readFile } from 'node:fs/promises';
+import { findCore } from '@/herdr/core';
+import { connectCore } from '@/herdr/connect';
+import { watchTerminalState } from '@/herdr/watch';
+import { applyTerminalBlocked } from '@/herdr/terminalBlocked';
 import { join } from 'node:path';
 import { RawJSONLinesSchema, type RawJSONLines } from './types';
 
@@ -387,6 +391,26 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     };
 
     let currentRunMode: 'local' | 'remote' = options.startingMode ?? 'local';
+
+    // A herdr terminal in local mode answers its own permissions, so the phone
+    // sees an idle chat while the agent waits. The core reports the terminal's
+    // state, and "blocked" becomes a request the phone can show. Only the
+    // terminal this process runs in (`HC_TERMINAL_ID`, set by the core) is
+    // watched, and only while the session is local.
+    const herdrTerminal = process.env.HC_TERMINAL_ID;
+    if (herdrTerminal) {
+        void (async () => {
+            const core = await findCore();
+            if (!core) return;
+            const coreSession = await connectCore({ bin: core.path });
+            await watchTerminalState(coreSession, herdrTerminal, (state) => {
+                const blocked = state === 'blocked' && currentRunMode === 'local';
+                session.updateAgentState((current) => applyTerminalBlocked(current, blocked));
+            });
+        })().catch((error) => {
+            logger.debug('[START] herdr terminal watch unavailable:', error);
+        });
+    }
     let latestClaudeGoalStatus: AgentGoalStatus | null = null;
     const observedClaudeGoalRevisions = new Set<string>();
     let pendingClaudeGoalAction: PendingClaudeGoalAction | null = null;
@@ -960,7 +984,12 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             session.sendSessionEvent({ type: 'switch', mode: newMode });
             session.updateAgentState((currentState) => ({
                 ...currentState,
-                controlledByUser: newMode === 'local'
+                // A terminal that owns permissions no longer blocks anything
+                // the phone should see once the session is remote again.
+                ...applyTerminalBlocked({
+                    ...currentState,
+                    controlledByUser: newMode === 'local'
+                }, false)
             }));
         },
         onSessionReady: (sessionInstance) => {
