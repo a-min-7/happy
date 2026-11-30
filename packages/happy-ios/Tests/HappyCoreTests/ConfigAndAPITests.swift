@@ -28,6 +28,18 @@ final class ServerConfigTests: XCTestCase {
         XCTAssertFalse(config.isCustomServer)
     }
 
+    /// What `buildDefaultServerURL` does with the Info.plist key, without a
+    /// bundle: a usable address is taken, anything else falls back to the
+    /// hosted server rather than leaving the app with none.
+    func testTheBuildDefaultComesFromTheInfoPlistKey() {
+        let key = ServerConfig.infoPlistKey
+        let relay = ServerConfig.resolveDefaultServerURL { $0 == key ? "http://relay.test:3005/" : nil }
+        XCTAssertEqual(relay.absoluteString, "http://relay.test:3005")
+        XCTAssertEqual(ServerConfig.resolveDefaultServerURL { _ in nil }, ServerConfig.defaultServerURL)
+        XCTAssertEqual(ServerConfig.resolveDefaultServerURL { _ in "not a url" }, ServerConfig.defaultServerURL)
+        XCTAssertEqual(ServerConfig.resolveDefaultServerURL { _ in "ftp://relay.test" }, ServerConfig.defaultServerURL)
+    }
+
     func testCustomServerIsValidatedNormalizedAndResettable() throws {
         let storage = InMemoryKeyValueStore()
         let config = ServerConfig(storage: storage)

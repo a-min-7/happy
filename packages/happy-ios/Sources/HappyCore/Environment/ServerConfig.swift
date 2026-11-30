@@ -79,8 +79,13 @@ public struct ServerConfig: Sendable {
     /// address, else the hosted server. A malformed value falls back rather
     /// than leaving the app with no server at all.
     public static func buildDefaultServerURL(bundle: Bundle = .main) -> URL {
-        guard let raw = bundle.object(forInfoDictionaryKey: infoPlistKey) as? String,
-              let url = try? validate(raw) else { return defaultServerURL }
+        resolveDefaultServerURL(info: { bundle.object(forInfoDictionaryKey: $0) })
+    }
+
+    /// The same decision with the plist lookup passed in, so what
+    /// `buildDefaultServerURL` does to the key is testable without a bundle.
+    public static func resolveDefaultServerURL(info: (String) -> Any?) -> URL {
+        guard let raw = info(infoPlistKey) as? String, let url = try? validate(raw) else { return defaultServerURL }
         return url
     }
 
