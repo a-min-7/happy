@@ -15,6 +15,7 @@ import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/regist
 
 export function createDaemonControlServer({
   getChildren,
+  getLostSessions,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -22,6 +23,8 @@ export function createDaemonControlServer({
   getConnectionStatus,
 }: {
   getChildren: () => TrackedSession[];
+  /** Sessions a vanished core took with it, for `daemon status` and doctor. */
+  getLostSessions?: () => Array<{ sessionId: string; terminal: string; reason: string; at: number }>;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -96,14 +99,21 @@ export function createDaemonControlServer({
               startedBy: z.string(),
               happySessionId: z.string(),
               pid: z.number()
-            }))
+            })),
+            lost: z.array(z.object({
+              sessionId: z.string(),
+              terminal: z.string(),
+              reason: z.string(),
+              at: z.number()
+            })).optional()
           })
         }
       }
     }, async () => {
       const children = getChildren();
       logger.debug(`[CONTROL SERVER] Listing ${children.length} sessions`);
-      return { 
+      return {
+        lost: getLostSessions?.() ?? [],
         children: children
           .filter(child => child.happySessionId !== undefined)
           .map(child => ({

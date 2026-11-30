@@ -221,6 +221,10 @@ export async function startDaemon(): Promise<void> {
     // Which herdr terminal each session runs in, keyed by pid so a stop after
     // a daemon restart still reaches the terminal instead of leaving it behind.
     const herdrTerminals = loadTerminalRegistry(join(configuration.happyHomeDir, 'herdr-terminals.json'));
+    // Sessions whose core vanished rather than whose process exited: a core
+    // that restarts takes its terminals with it, and reporting that as the
+    // session exiting sends people looking in the wrong place.
+    const lostSessions: { sessionId: string; terminal: string; reason: string; at: number }[] = [];
     logger.debug('[DAEMON RUN] Auth and machine setup complete');
 
     // Setup state - key by PID
@@ -1121,7 +1125,28 @@ export async function startDaemon(): Promise<void> {
     };
 
     // Handle child process exit — preserve session data for resume
+    // Asked after the process is gone: if the core no longer knows the
+    // terminal, the core is what ended the session. A core that is reachable
+    // and still has it means the session exited on its own.
+    const noteIfLost = async (pid: number, sessionId: string | undefined, terminal: string): Promise<void> => {
+      const host = await getHerdrHost().catch(() => null);
+      let reason: string | null = null;
+      if (!host) {
+        reason = 'the herdr core is unreachable, so this session cannot be reattached';
+      } else if (!(await host.has(terminal).catch(() => false))) {
+        reason = 'the herdr core no longer knows this terminal, so the core restarted';
+      }
+      if (!reason) return;
+      const entry = { sessionId: sessionId ?? `pid-${pid}`, terminal, reason, at: Date.now() };
+      lostSessions.push(entry);
+      if (lostSessions.length > 32) lostSessions.shift();
+      logger.warn(`[DAEMON RUN] Lost session ${entry.sessionId} in ${terminal}: ${reason}`);
+    };
+
     const onChildExited = (pid: number) => {
+      const exited = pidToTrackedSession.get(pid);
+      const terminal = exited?.herdrAddress ?? herdrTerminals.addressOf(pid);
+      const stoppedOnPurpose = stoppingPids.has(pid);
       herdrTerminals.forget(pid);
       pidToSpawnFailure.get(pid)?.(`Session process ${pid} exited before connecting.`);
       stoppingPids.delete(pid);
@@ -1137,12 +1162,18 @@ export async function startDaemon(): Promise<void> {
         logger.debug(`[DAEMON RUN] Removing exited process PID ${pid} from tracking`);
       }
       pidToTrackedSession.delete(pid);
+      // A session this daemon stopped is not lost, and neither is one that
+      // never had a terminal.
+      if (terminal && !stoppedOnPurpose) {
+        void noteIfLost(pid, exited?.happySessionId, terminal);
+      }
     };
 
     let connectionReady = () => false;
     // Start control server
     const { port: controlPort, controlToken, stop: stopControlServer } = await startDaemonControlServer({
       getChildren: getCurrentChildren,
+      getLostSessions: () => lostSessions,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('happy-cli'),
