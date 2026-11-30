@@ -6,6 +6,43 @@ Supersedes the v1 draft, which was measured on the fork at `5795677c`.
 - Product track for a separate app: [`happy-herdr-ios.md`](happy-herdr-ios.md).
 - This document: herdr-core as the runtime behind Happy's own clients.
 
+## 0. Executed
+
+**P0 and P1 shipped 2026-11-30**, merged to `main` in PRs #4 and #5. Everything below P2 is still
+a plan.
+
+- **P0, four modules under `packages/happy-cli/src/herdr/`**: `frames.ts` (the 9-byte header and its
+  reader), `core.ts` (where `hc` is looked for and which candidate counts), `connect.ts` (the hello
+  line, then JSON-RPC on channel 0), and their tests. Verified against the real `herdr-core 0.1.22`
+  on the development machine: the hello parses as `{core: emmy, generation: 1}` and `terminal.list`
+  returns live data.
+- **P1, behind `HAPPY_SESSION_HOST=herdr`, default off**: `sessionHost.ts` plus one branch in
+  `daemon/run.ts`. Spawn runs the session in a kept core terminal, reads its pid with
+  `terminal.get`, and tracks it by the pid the session's own webhook reports; stop kills the
+  terminal. Verified end to end with the flag on: spawn → `t2j`/pid `28336` → webhook → session id →
+  `/stop-session` → terminal `finished`.
+
+What the reviews changed, recorded because each is a decision a later reader would otherwise re-open:
+
+- **No fallback when the core is missing.** A spawn fails with a message the client can show, rather
+  than quietly using the detached path and making the flag a lie.
+- **Stop prefers `terminal.kill` and falls back to the pid** — both when no core can be found and when
+  the core refuses the kill. Reporting a stop that did not happen is worse than a left-behind
+  terminal record.
+- **The terminal address is not persisted.** A daemon restart stops such a session by pid and leaves
+  the terminal record for `hc rm`. Accepted for this slice; see the issue filed for P2.
+
+Corrections to the record:
+
+- `USES` **does exist** (`herdr-app/src/hc.rs:209`), and `GENERATION`/`USES` is the handshake the
+  client now enforces. An earlier commit message on the P0 branch claimed otherwise; the grep behind
+  that claim was case-sensitive.
+- A webhook timeout still leaves the session running while telling the caller it failed — true of the
+  plain path as well, and P2's lost-session work is where it closes.
+
+Not verified: the daemon's integration project (`src/daemon/daemon.integration.test.ts`) has not been
+run — it needs the relay and migrations — and P1 has had exactly one real run, on this machine.
+
 ## 1. Repository state at re-evaluation
 
 - Tag **`fork-pre-upstream-2026-11-29`** created on local `main` (`5795677c`).
