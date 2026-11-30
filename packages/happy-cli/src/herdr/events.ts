@@ -14,11 +14,24 @@ import type { CoreSession } from './connect';
 
 export type CoreEvent = Record<string, unknown>;
 
-/** Subscribes and resolves with the channel the events arrive on. */
-export function subscribeEvents(
+/** The reply to `events.subscribe`: the channel, and the terminals as they are now. */
+export interface EventSubscription {
+    channel: number;
+    /** The snapshot that follows events after `seq`; a `missed` event replaces it. */
+    seq: number;
+    terminals: unknown[];
+}
+
+/**
+ * Subscribes and resolves with the channel, the sequence and the snapshot.
+ *
+ * The snapshot is not an optimisation: a subscriber that starts from an empty
+ * map and waits for events never learns about terminals that already exist.
+ */
+export function subscribeEventsWithSnapshot(
     session: CoreSession,
     onEvent: (event: CoreEvent) => void,
-): Promise<number> {
+): Promise<EventSubscription> {
     let channel = -1;
     let pending: Frame[] = [];
     let buffer = '';
@@ -46,12 +59,24 @@ export function subscribeEvents(
     });
 
     return session.call('events.subscribe', {}).then((reply) => {
-        const value = (reply as { channel?: unknown } | null)?.channel;
-        if (typeof value !== 'number') throw new Error('events.subscribe returned no channel');
-        channel = value;
+        const value = reply as { channel?: unknown; seq?: unknown; terminals?: unknown } | null;
+        if (typeof value?.channel !== 'number') throw new Error('events.subscribe returned no channel');
+        channel = value.channel;
         const held = pending;
         pending = [];
         for (const frame of held) deliver(frame);
-        return channel;
+        return {
+            channel,
+            seq: typeof value.seq === 'number' ? value.seq : 0,
+            terminals: Array.isArray(value.terminals) ? value.terminals : [],
+        };
     });
+}
+
+/** Subscribes and resolves with the channel the events arrive on. */
+export function subscribeEvents(
+    session: CoreSession,
+    onEvent: (event: CoreEvent) => void,
+): Promise<number> {
+    return subscribeEventsWithSnapshot(session, onEvent).then((subscription) => subscription.channel);
 }

@@ -43,6 +43,12 @@ export interface SessionHost {
      * registry entry met a reused pid — and the caller must not kill it.
      */
     killOwned(address: string, pid: number): Promise<boolean>;
+    /**
+     * The connection this host holds, for callers that need to ask the core
+     * something else — the daemon's terminal listing subscribes on it rather
+     * than opening a second connection to the same socket.
+     */
+    connection(): Promise<CoreSession>;
     close(): void;
 }
 
@@ -131,6 +137,7 @@ export function herdrSessionHost(options: SessionHostOptions): SessionHost {
             await core.call('terminal.kill', { terminal: address });
             return true;
         },
+        connection: () => connected(),
         close(): void {
             session?.close();
             session = null;
