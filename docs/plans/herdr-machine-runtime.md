@@ -91,8 +91,21 @@ Corrections to the record:
 - A webhook timeout still leaves the session running while telling the caller it failed — true of the
   plain path as well, and P2's lost-session work is where it closes.
 
-Not verified: the daemon's integration project (`src/daemon/daemon.integration.test.ts`) has not been
-run — it needs the relay and migrations — and P1 has had exactly one real run, on this machine.
+**The integration suite was run for the first time in this fork** (2026-11-30, `pnpm run
+test:integration`, 137 s): **13 passed, 2 failed, 15 skipped.** Both failures reproduced on a rerun,
+with different counts and, the second time, three additional model-behaviour tests red that had
+passed the first time — so the suite is not a reliable gate here yet. The two:
+
+- `planMode … ExitPlanMode` asserts that the model chooses to call `ExitPlanMode`; the other two
+  tests in that file pass, so this is model behaviour, not the harness.
+- `daemon … stress test: spawn / stop` stops 20 sessions — every stop reporting success — and then
+  finds **20**, and on the rerun **13**, still listed. `stopSession` signals and returns; the removal
+  happens later in `onChildExited`, and the test reads the list on the next line. The non-herdr stop
+  branch is unchanged by the herdr work (`660af1213` adds only `killOwned`, inside a branch that needs
+  the flag *and* a registry entry), so this reads as a pre-existing race exposed under load — **an
+  inference from the code, not a measurement**: the suite has not been run at the pre-herdr tag.
+
+P1 has still had exactly one real run, on this machine.
 
 ## 1. Repository state at re-evaluation
 
