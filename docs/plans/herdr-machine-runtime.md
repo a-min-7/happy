@@ -76,13 +76,24 @@ What P2 still owes, in order of value:
   member and that is all `hasPendingPermissionRequests` tests. Reading `status.turn_ended` would add
   a second source for a fact the agent already reports — two things that can disagree, not a gap
   filled. The core still supplies `data.turn` and `status.turn_ended`
-  (`crates/herdr-core/src/status.rs:67`); it is simply not what unread should read. An earlier
-  version of this plan wrote `herdr.seen`, which does not exist — the `seen` in `notes.rs` is the
-  parent agent's awareness of its children's notes. **Verified on a device, 2026-11-30**: with the
-  flag on, a session spawned from the phone ran in herdr terminal `t2y` (pid 47969), the app was
-  backgrounded before the turn ended, and the row came back with the blue dot — `sessionReadyDot`
-  `#007AFF`, which is `unread`; the blocked dot is `#FF9500`, so the colour alone rules out the other
-  reading. This is the first real run of the flag-on path from the phone.
+  (`crates/herdr-core/src/status.rs:67`); it is simply not what unread should read. **Verified on a
+  device, 2026-11-30**: with the flag on, a session spawned from the phone ran in herdr terminal
+  `t2y` (pid 47969), the app was backgrounded before the turn ended, and the row came back with the
+  blue dot — `sessionReadyDot` `#007AFF`, which is `unread`; the blocked dot is `#FF9500`, so the
+  colour alone rules out the other reading. This is the first real run of the flag-on path from the
+  phone.
+
+  ⚠️ **`herdr.seen` does exist — as a label convention, not a core field.** An earlier version of
+  this entry said it did not, which was wrong in a way worth recording: `herdr-app/docs/labels.md`
+  defines **`herdr.seen=<turn>`** (and `herdr.pinned=1`) as *cross-client shared state* carried in
+  core terminal labels, last-writer-wins. Its rule: `blocked`/`error` → needs you; `working` →
+  working; otherwise **done when `turn > herdr.seen`**, else idle; a missing label is not `0`, and a
+  client that does not know it keeps working. The lesson is about where a claim was checked — the
+  core's Rust source has no such field, which is what was measured, while the protocol lives one
+  layer up in the client. Anything that shows a terminal's state to a phone should read `turn` and
+  `herdr.seen`, and write `herdr.seen` when a person is looking, rather than keeping a private
+  notion — otherwise the phone and the desktop each hold an opinion and disagree. That applies to
+  PR #8's `herdr:terminal-blocked` entry as much as to any future terminal rows.
 - Nothing else from the original P2 table is required to make a lost session, or a waiting one,
   visible.
 
