@@ -20,8 +20,12 @@ upstream's **native** iOS/Android/Mac clients. The cutover is done; the native s
 - `git push --force-with-lease origin chore/adopt-native-upstream:main` → `main` = `2ea133e45`;
   local `main` fast-forwarded from `5795677c` to match.
 - Verified on this host: `pnpm install`, `pnpm --filter happy test` (101 files, 1,057 tests),
-  `swift build`. **Not** verified: `swift test` (no XCTest without Xcode) and the app target
-  (no Xcode 26, no XcodeGen).
+  `swift build`, and `swift test` — 3,112 tests, 16 skipped, 0 failures with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Xcode 27.2 is installed; the earlier
+  "no XCTest" reading measured `xcode-select`, which points at Command Line Tools. That run found
+  one macOS-only defect, fixed in `fix/call-history-macos-protection`:
+  `.completeFileProtection` under `canImport(Darwin)` made `FileCallHistoryStore.write` fail with
+  EPERM on the Mac, and `try?` hid it. **Not** verified: the app target (no XcodeGen on this host).
 
 ## 1. Starting state (at plan time)
 
