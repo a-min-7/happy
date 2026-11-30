@@ -78,8 +78,11 @@ What P2 still owes, in order of value:
   filled. The core still supplies `data.turn` and `status.turn_ended`
   (`crates/herdr-core/src/status.rs:67`); it is simply not what unread should read. An earlier
   version of this plan wrote `herdr.seen`, which does not exist — the `seen` in `notes.rs` is the
-  parent agent's awareness of its children's notes. Read, not run: no dot was observed on a device
-  after a local turn.
+  parent agent's awareness of its children's notes. **Verified on a device, 2026-11-30**: with the
+  flag on, a session spawned from the phone ran in herdr terminal `t2y` (pid 47969), the app was
+  backgrounded before the turn ended, and the row came back with the blue dot — `sessionReadyDot`
+  `#007AFF`, which is `unread`; the blocked dot is `#FF9500`, so the colour alone rules out the other
+  reading. This is the first real run of the flag-on path from the phone.
 - Nothing else from the original P2 table is required to make a lost session, or a waiting one,
   visible.
 
