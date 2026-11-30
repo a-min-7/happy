@@ -40,11 +40,25 @@ xcodebuild -project Happy.xcodeproj -scheme "Happy (selfhost)" -configuration Se
   -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=XXXXXXXXXX build
 ```
 
-## Point it at the relay
+## Which server it talks to
 
-Nothing is baked into the binary. The app never takes a typed or pasted server address — it adds a
-server only by scanning a code (`docs/SERVER-SIGN-IN.md`). Run the relay, have Happy Desktop (or the
-CLI) show its server code, and scan it on the phone.
+The build names its own relay: `HappyDefaultServerURL` in `App/Info-Selfhost.plist`, read by
+`ServerConfig.buildDefaultServerURL(bundle:)`. Only this variant carries the key — the three shipped
+builds have none and keep `ServerConfig.defaultServerURL` (`https://api.cluster-fluster.com`). A
+malformed value falls back to the hosted default rather than leaving the app without a server.
+
+Currently pinned to `http://Emmy.local:3005`, the `happy-server` dev server on the LAN. The ATS
+exception above (`NSAllowsLocalNetworking`) is what lets plain HTTP to a `.local` name through.
+Change the value when the relay moves off the LAN and onto HTTPS.
+
+The Server screen (`Route.server`, `ServerConfigViewController`) overrides it on a device without a
+rebuild: the value is stored in the `server-config` suite as `custom-server-url`, a value that fails
+validation is ignored, and clearing it returns to the build's own default. An RN install's
+`server-config` imported on upgrade follows the same rule — a missing or empty entry confirms the
+build's own server (`RNServerConfigImporter.read(directory:defaultServer:)`), never the global one.
+
+Pairing itself carries no address: the code is only `happy://terminal?<public key>`. The server has to
+be right *before* the scan, which is why it is a build default and not something the code supplies.
 
 ## Guarded by tests
 
@@ -54,3 +68,7 @@ CLI) show its server code, and scan it on the phone.
   Google client, push and the associated domains, and keeps the production ATS.
 - `testTheSelfhostConfigurationIsWired` — the configuration keeps its own bundle id, Info.plist and
   call-agent flag, and gains no entitlements file or Google client.
+- `testOnlyTheSelfhostBuildNamesItsOwnServer` — the three shipped variants carry no
+  `HappyDefaultServerURL`, so pinning the relay cannot leak into them.
+- `testABuildCanBringItsOwnDefaultServer` — a build default is not a custom server, a custom one
+  still wins over it, and clearing the custom one returns to it.

@@ -127,6 +127,14 @@ final class RNAccountServerImportTests: XCTestCase {
     private let shared = TokenStorageFixtures.typical
     private let item = SecureStoreCredentialStore.item.writeTarget
 
+    /// A build that names its own server falls back to that one, not to the
+    /// hosted default, when an RN install carries no custom server.
+    func testAMissingRNConfigConfirmsTheBuildsOwnServer() throws {
+        let relay = try ServerConfig.validate("http://emmy.local:3005")
+        let absent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        XCTAssertEqual(RNServerConfigImporter.read(directory: absent, defaultServer: relay), .confirmed(relay))
+    }
+
     private func directory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

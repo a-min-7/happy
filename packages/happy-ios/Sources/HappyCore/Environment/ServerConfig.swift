@@ -59,24 +59,40 @@ public enum ServerURLError: Error, Equatable, Sendable {
 /// packages/happy-app/sources/sync/serverConfig.ts.
 public struct ServerConfig: Sendable {
     public static let defaultServerURL = URL(string: "https://api.cluster-fluster.com")!
+    /// Info.plist key a build uses to name its own server (the Selfhost
+    /// configuration's relay). The three shipped variants leave it out and
+    /// keep `defaultServerURL`.
+    public static let infoPlistKey = "HappyDefaultServerURL"
     public static let storageSuite = "server-config"
     static let customServerKey = "custom-server-url"
 
     private let storage: KeyValueStore
+    /// What `serverURL` is until someone sets a custom one.
+    private let fallback: URL
 
-    public init(storage: KeyValueStore) {
+    public init(storage: KeyValueStore, defaultServer: URL = ServerConfig.buildDefaultServerURL()) {
         self.storage = storage
+        self.fallback = defaultServer
+    }
+
+    /// The build's own default: the Info.plist key when it names a usable
+    /// address, else the hosted server. A malformed value falls back rather
+    /// than leaving the app with no server at all.
+    public static func buildDefaultServerURL(bundle: Bundle = .main) -> URL {
+        guard let raw = bundle.object(forInfoDictionaryKey: infoPlistKey) as? String,
+              let url = try? validate(raw) else { return defaultServerURL }
+        return url
     }
 
     public var serverURL: URL {
         if let custom = storage.string(forKey: Self.customServerKey), let url = try? Self.validate(custom) {
             return url
         }
-        return Self.defaultServerURL
+        return fallback
     }
 
     public var isCustomServer: Bool {
-        serverURL != Self.defaultServerURL
+        serverURL != fallback
     }
 
     /// Host (and port when not the default), for the settings row.
