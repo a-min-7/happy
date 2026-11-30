@@ -281,7 +281,9 @@ export async function startDaemon(): Promise<void> {
     // A terminal is not a session: it has no messages, so it travels in the
     // daemon state rather than as a session a client would try to open. The
     // producer runs whenever a core can be reached — not only under
-    // `HAPPY_SESSION_HOST=herdr` — because listing is a read, not a spawn.
+    // `HAPPY_SESSION_HOST=herdr` — because listing is a read. It is not free,
+    // though: `hc connect` starts a cold core, so a daemon on a machine that
+    // has the binary but no running core will start one.
     let terminalRows: TerminalRow[] = [];
     let terminalWatch: { close: () => void } | null = null;
     const startTerminalWatch = async (): Promise<void> => {
@@ -303,6 +305,14 @@ export async function startDaemon(): Promise<void> {
             void Promise.resolve(publishing).catch((error) => logger.debug('[DAEMON RUN] Publishing terminals failed:', error));
           } catch (error) {
             logger.debug('[DAEMON RUN] Publishing terminals failed:', error);
+          }
+        }, {
+          // A core that restarts takes the event channel with it. The host
+          // caches one connection, so recovery means dropping it and asking
+          // for another — only reached once a call has already failed.
+          reconnect: async () => {
+            host.close();
+            return host.connection();
           }
         });
         logger.debug(`[DAEMON RUN] Watching ${terminalRows.length} terminals in the core`);

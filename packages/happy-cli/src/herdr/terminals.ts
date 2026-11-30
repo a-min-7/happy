@@ -167,6 +167,17 @@ export interface TerminalWatch {
     close(): void;
 }
 
+export interface TerminalWatchOptions {
+    /** At most one publish per window, and only when the rows changed. */
+    debounceMs?: number;
+    /**
+     * A fresh connection for a core that went away. Without one the watch
+     * cannot recover: the channel it subscribed on died with the old core, and
+     * every later list would reject while the last rows stayed published.
+     */
+    reconnect?: () => Promise<CoreSession>;
+}
+
 /**
  * Subscribes to the core and keeps the rows current.
  *
@@ -177,12 +188,20 @@ export interface TerminalWatch {
 export async function watchTerminals(
     session: CoreSession,
     onChange: (rows: TerminalRow[]) => void,
-    debounceMs: number = 1000,
+    options: TerminalWatchOptions = {},
 ): Promise<TerminalWatch> {
+    const debounceMs = options.debounceMs ?? 1000;
     const rows = new Map<string, TerminalRow>();
+    let current = session;
     let lastPublished = '';
     let timer: NodeJS.Timeout | null = null;
     let closed = false;
+    let reconnecting = false;
+    // Events can arrive before the subscribe reply. A patch applied to an empty
+    // map is lost — the snapshot that follows would then overwrite it with the
+    // older state — so they are held until the snapshot is in.
+    let settled = false;
+    let early: CoreEvent[] = [];
 
     const publish = (): void => {
         if (closed) return;
@@ -208,18 +227,56 @@ export async function watchTerminals(
         later();
     };
 
-    const relist = async (): Promise<void> => {
+    /**
+     * Reconnects and resubscribes. Only one attempt at a time, and only when
+     * the caller supplied a way to get a new connection: a core that is gone
+     * must not turn into a reconnect loop.
+     */
+    const recover = async (): Promise<void> => {
+        if (closed || reconnecting || !options.reconnect) return;
+        reconnecting = true;
         try {
-            const reply = await session.call('terminal.list', {});
-            const terminals = (reply as { terminals?: unknown } | null)?.terminals;
-            if (Array.isArray(terminals)) replace(terminals);
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            if (closed) return;
+            current = await options.reconnect();
+            await attach(current);
         } catch {
-            // A core that cannot list right now keeps the rows it has; the next
-            // structural event or reconnection brings them back.
+            // Still down. The rows stay as they were; a later event or the
+            // daemon's next start tries again.
+        } finally {
+            reconnecting = false;
         }
     };
 
-    const subscription = await subscribeEventsWithSnapshot(session, (event) => {
+    let relisting = false;
+    let relistQueued = false;
+    const relist = async (): Promise<void> => {
+        if (relisting) {
+            relistQueued = true;
+            return;
+        }
+        relisting = true;
+        try {
+            const reply = await current.call('terminal.list', {});
+            const terminals = (reply as { terminals?: unknown } | null)?.terminals;
+            if (Array.isArray(terminals)) replace(terminals);
+        } catch {
+            void recover();
+        } finally {
+            relisting = false;
+            if (relistQueued && !closed) {
+                relistQueued = false;
+                void relist();
+            }
+        }
+    };
+
+    const handle = (event: CoreEvent): void => {
+        if (closed) return;
+        if (!settled) {
+            early.push(event);
+            return;
+        }
         if (isStructuralEvent(event)) {
             void relist();
             return;
@@ -232,9 +289,24 @@ export async function watchTerminals(
         if (!next) return;
         rows.set(address, next);
         later();
-    });
+    };
 
-    replace(subscription.terminals);
+    const attach = async (target: CoreSession): Promise<void> => {
+        settled = false;
+        const subscription = await subscribeEventsWithSnapshot(target, handle);
+        replace(subscription.terminals);
+        settled = true;
+        const held = early;
+        early = [];
+        for (const event of held) handle(event);
+    };
+
+    try {
+        await attach(session);
+    } catch (error) {
+        void recover();
+        throw error;
+    }
 
     return {
         rows: () => publishable(rows.values()),

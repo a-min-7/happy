@@ -151,7 +151,7 @@ describe('watchTerminals', () => {
         } as unknown as CoreSession;
 
         const seen: TerminalRow[][] = [];
-        const watch = await watchTerminals(session, (rows) => seen.push(rows), 0);
+        const watch = await watchTerminals(session, (rows) => seen.push(rows), { debounceMs: 0 });
         await new Promise(resolve => setTimeout(resolve, 5));
 
         expect(seen.at(-1)).toEqual([expect.objectContaining({ address: 't4', word: 'working' })]);
@@ -174,5 +174,51 @@ describe('watchTerminals', () => {
 
         expect(watch.rows()).toHaveLength(1);
         watch.close();
+    });
+
+    it('keeps an event that arrives before the snapshot, and lets it win', async () => {
+        const handlers: ((frame: { channel: number; kind: number; payload: Buffer }) => void)[] = [];
+        const CHANNEL = 4;
+        const session = {
+            hello: HELLO,
+            call: async (method: string) => {
+                if (method !== 'events.subscribe') return { terminals: [] };
+                // The event beats the reply — the core sends it as the
+                // subscription is being set up. An older snapshot must not
+                // overwrite it afterwards.
+                for (const handler of handlers) {
+                    const payload = Buffer.from(`${JSON.stringify(event('t4', 'status', { status: { state: 'blocked', app: 'claude-code' } }))}\n`);
+                    handler({ channel: CHANNEL, kind: 0, payload });
+                }
+                return { channel: CHANNEL, seq: 1, terminals: [record()] };
+            },
+            onFrame: (handler: (frame: { channel: number; kind: number; payload: Buffer }) => void) => { handlers.push(handler); },
+            close: () => {},
+        } as unknown as CoreSession;
+
+        const watch = await watchTerminals(session, () => {}, { debounceMs: 0 });
+        expect(watch.rows()[0]).toMatchObject({ address: 't4', word: 'blocked' });
+        watch.close();
+    });
+
+    it('stops handling events once closed', async () => {
+        const handlers: ((frame: { channel: number; kind: number; payload: Buffer }) => void)[] = [];
+        const CHANNEL = 6;
+        const session = {
+            hello: HELLO,
+            call: async (method: string) => method === 'events.subscribe'
+                ? { channel: CHANNEL, seq: 1, terminals: [record()] }
+                : { terminals: [] },
+            onFrame: (handler: (frame: { channel: number; kind: number; payload: Buffer }) => void) => { handlers.push(handler); },
+            close: () => {},
+        } as unknown as CoreSession;
+
+        const watch = await watchTerminals(session, () => {}, { debounceMs: 0 });
+        watch.close();
+        for (const handler of handlers) {
+            const payload = Buffer.from(`${JSON.stringify(event('t4', 'status', { status: { state: 'blocked' } }))}\n`);
+            handler({ channel: CHANNEL, kind: 0, payload });
+        }
+        expect(watch.rows()[0]).toMatchObject({ word: 'working' });
     });
 });
