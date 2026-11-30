@@ -6,7 +6,7 @@
  */
 import { PassThrough } from 'stream';
 import { describe, expect, it } from 'vitest';
-import { connectCore, HELLO_REQUEST, type CoreProcess } from './connect';
+import { connectCore, coreMismatch, GENERATION, HELLO_REQUEST, USES, type CoreProcess, type HelloResult } from './connect';
 import { FrameKind, FrameReader, RPC_CHANNEL, encodeFrame } from './frames';
 
 const HELLO = {
@@ -16,8 +16,8 @@ const HELLO = {
         core: { id: 'ad12909ed783b15a253cea2aaeea87aa', name: 'emmy' },
         features: ['framed', 'events'],
         framed: true,
-        generation: 1,
-        methods: ['hello', 'events.subscribe'],
+        generation: GENERATION,
+        methods: ['hello', 'server.status', ...USES],
     },
 };
 
@@ -56,6 +56,35 @@ function writtenFrames(written: Buffer[]): ReturnType<FrameReader['push']> {
     const rest = Buffer.concat(written).subarray(HELLO_REQUEST.length);
     return new FrameReader().push(Buffer.from(rest));
 }
+
+describe('coreMismatch', () => {
+    const hello = (over: Partial<HelloResult> = {}): HelloResult => ({
+        core: { id: 'x', name: 'y' },
+        features: [],
+        framed: true,
+        generation: GENERATION,
+        methods: [...USES],
+        ...over,
+    });
+
+    it('accepts a core of this generation that has every method', () => {
+        expect(coreMismatch(hello())).toBeNull();
+    });
+
+    it('refuses a newer generation, an older one, and a missing method', () => {
+        expect(coreMismatch(hello({ generation: GENERATION + 1 }))).toMatch(/speaks generation/);
+        expect(coreMismatch(hello({ generation: GENERATION - 1 }))).toMatch(/older/);
+        expect(coreMismatch(hello({ methods: ['hello'] }))).toMatch(/missing terminal\.run/);
+    });
+
+    it('is what a handshake with a short method list fails on', async () => {
+        const core = fakeCore();
+        const pending = connectCore({ bin: 'hc', spawn: () => core.process });
+        core.hello({ ...HELLO, result: { ...HELLO.result, methods: ['hello', 'terminal.run'] } });
+        await expect(pending).rejects.toThrow(/missing terminal\.list/);
+        expect(core.killed()).toBe(true);
+    });
+});
 
 describe('connectCore', () => {
     it('opens with the hello line and returns what the core answered', async () => {
