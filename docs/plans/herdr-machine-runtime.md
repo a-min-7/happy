@@ -45,9 +45,13 @@ with the code it lives in.
    after 15 s while the process (and a `keep: true` terminal) keeps going, unreferenced by the
    daemon. A spawn that times out should stop what it started; P2's lost-session path is the other
    case — a session that did start and whose core has since gone.
-3. **`happy.machine` is empty on the control-server path.** `/spawn-session` neither accepts nor
-   forwards `machineId` (`daemon/controlServer.ts`), so labels built from the options lack it. The
-   phone's own path passes it; this matters once P2 reads the labels.
+3. **`happy.machine` is set on no path today.** The labels are built from the spawn options, and no
+   caller supplies a machine id: the phone's `spawn-in-directory` RPC arrives without one
+   (measured 2026-11-30: `{"agent":"claude","directory":…,"effortLevel":…,"modelMode":…}`), and
+   `/spawn-session` neither accepts nor forwards one (`daemon/controlServer.ts`). The label set came
+   back `{}` on a real spawn. The daemon knows its own machine id, so the fix belongs there — default
+   it at the daemon rather than requiring every caller to send it — and P2 is where the labels start
+   being read, so it should land before then.
 
 Corrections to the record:
 
