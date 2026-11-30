@@ -91,4 +91,40 @@ final class MachineTerminalTests: XCTestCase {
         XCTAssertEqual(MachineTerminal(address: "t4", cwd: "/Users/a/project/").folderName, "project")
         XCTAssertEqual(MachineTerminal(address: "t4", cwd: "/").folderName, "/")
     }
+
+    func testAWorkingTerminalIsNeverDoneHoweverLongItHasRun() {
+        let working = MachineTerminal(address: "t4", word: "working", turn: 9, seenTurn: 1)
+        XCTAssertFalse(working.isDone, "working is working; a stale seen turn does not make it done")
+    }
+
+    func testErrorNeedsAPersonTooButIsNotDone() {
+        let failed = MachineTerminal(address: "t4", word: "error", turn: 9, seenTurn: 1)
+        XCTAssertTrue(failed.needsAttention)
+        XCTAssertFalse(failed.isDone)
+    }
+
+    func testARowWithNoNameAndNoFolderStillHasATitle() {
+        let bare = MachineTerminal(address: "t4", cwd: "")
+        XCTAssertEqual(bare.displayTitle, "t4")
+        XCTAssertEqual(bare.subtitle, "t4")
+    }
+
+    func testAnImpossibleNumberIsDroppedRatherThanTrapped() {
+        // Int(1e300) traps; a hostile or stale payload must cost a row's
+        // number, never the screen.
+        let rows = MachineTerminal.rows(from: .object(["terminals": .array([
+            .object(["address": .string("t4"), "turn": .number(1e300), "seenTurn": .number(1e300), "since": .number(1e300)]),
+            .object(["address": .string("t5"), "turn": .number(3)]),
+        ])]))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0].turn, 0)
+        XCTAssertNil(rows[0].seenTurn)
+        XCTAssertEqual(rows[0].since, 0)
+        XCTAssertEqual(rows[1].turn, 3)
+    }
+
+    func testTheListIsCappedLikeTheDaemonsIs() {
+        let many = (0..<(MachineTerminal.maxRows + 10)).map { MachineTerminal(address: "t\($0)", since: Int64($0)) }
+        XCTAssertEqual(MachineTerminal.ordered(many).count, MachineTerminal.maxRows)
+    }
 }

@@ -201,15 +201,15 @@ final class MachineViewController: UIViewController {
     private func terminalsGroup(_ terminals: [MachineTerminal]) -> ItemGroupView {
         ItemGroupView(title: Strings.MachineDetail.terminals, rows: terminals.map { terminal in
             let row = ItemRowView(
-                title: terminal.name ?? terminal.folderName,
+                title: terminal.displayTitle,
                 subtitle: terminal.subtitle
             )
             row.showsChevron = false
-            // Blue is "done", orange is "blocked" — the same two dots the
-            // session rows use, and nothing for working or idle so a busy
-            // machine is not a wall of alarms.
-            if terminal.isBlocked || terminal.isDone {
-                let tint = terminal.isBlocked ? Palette.sessionBlockedDot : Palette.sessionReadyDot
+            // Blue is "done", orange is "needs a person" (blocked or error) —
+            // the same two dots the session rows use, and nothing for working
+            // or idle so a busy machine is not a wall of alarms.
+            if terminal.needsAttention || terminal.isDone {
+                let tint = terminal.needsAttention ? Palette.sessionBlockedDot : Palette.sessionReadyDot
                 row.trailingView = DetailTrailingIcon(.ionicons("ellipse"), size: 10, tint: tint)
             }
             return row

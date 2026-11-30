@@ -55,21 +55,37 @@ public struct MachineTerminal: Equatable, Sendable {
         self.since = since
     }
 
+    /// `labels.md`: blocked or error is a terminal that needs a person.
+    public var needsAttention: Bool { word == "blocked" || word == "error" }
+
     public var isBlocked: Bool { word == "blocked" }
 
     public var isWorking: Bool { word == "working" }
 
-    /// `labels.md`: done when the turn is above the one a person saw. With no
-    /// seen turn nobody is known to have looked, so it is **not** done.
+    /// `labels.md`: **done** when the turn is above the one a person saw, and
+    /// only otherwise — a working terminal is working, whoever looked at its
+    /// last turn. With no seen turn nobody is known to have looked, so it is
+    /// not done either.
     public var isDone: Bool {
+        guard !isWorking, !needsAttention else { return false }
         guard let seenTurn else { return false }
         return turn > seenTurn
     }
 
+    /// A row's title when the terminal has no name of its own. Never empty:
+    /// the address is the one thing every row has.
+    public var displayTitle: String {
+        if let name, !name.isEmpty { return name }
+        let folder = folderName
+        return folder.isEmpty ? address : folder
+    }
+
     /// A row's title when the terminal has no name of its own.
     public var folderName: String {
-        let trimmed = cwd.hasSuffix("/") ? String(cwd.dropLast()) : cwd
-        guard let slash = trimmed.lastIndex(of: "/") else { return trimmed.isEmpty ? cwd : trimmed }
+        guard !cwd.isEmpty else { return "" }
+        // "/" is its own folder: dropping its trailing slash would leave "".
+        let trimmed = cwd.count > 1 && cwd.hasSuffix("/") ? String(cwd.dropLast()) : cwd
+        guard let slash = trimmed.lastIndex(of: "/") else { return trimmed }
         let last = String(trimmed[trimmed.index(after: slash)...])
         return last.isEmpty ? "/" : last
     }
@@ -81,7 +97,8 @@ public struct MachineTerminal: Equatable, Sendable {
         if let agent, !agent.isEmpty { parts.append(agent) }
         if let launcher, !launcher.isEmpty { parts.append(launcher) }
         if let model, !model.isEmpty { parts.append(model) }
-        return parts.isEmpty ? cwd : parts.joined(separator: " · ")
+        if !parts.isEmpty { return parts.joined(separator: " · ") }
+        return cwd.isEmpty ? address : cwd
     }
 
     /// Rows from a machine's daemon state. An absent, null or malformed value
@@ -90,34 +107,47 @@ public struct MachineTerminal: Equatable, Sendable {
         guard let list = state?["terminals"]?.arrayValue else { return [] }
         return list.compactMap { value in
             guard let address = value["address"]?.stringValue, !address.isEmpty else { return nil }
-            let turn = value["turn"]?.numberValue
-            let seen = value["seenTurn"]?.numberValue
             return MachineTerminal(
                 address: address,
                 cwd: value["cwd"]?.stringValue ?? "",
                 name: value["name"]?.stringValue,
                 agent: value["agent"]?.stringValue,
                 word: value["word"]?.stringValue,
-                turn: turn.map { Int($0) } ?? 0,
-                seenTurn: seen.map { Int($0) },
+                turn: whole(value["turn"]?.numberValue).map { Int($0) } ?? 0,
+                seenTurn: whole(value["seenTurn"]?.numberValue).map { Int($0) },
                 launcher: value["launcher"]?.stringValue,
                 model: value["model"]?.stringValue,
-                since: Int64(value["since"]?.numberValue ?? 0)
+                since: whole(value["since"]?.numberValue) ?? 0
             )
         }
     }
 
+    /// The largest count the phone draws, as the daemon caps its own list.
+    /// More than this is a machine running scripts, not a person's work.
+    public static let maxRows = 50
+
+    /// A whole number, or nothing. `Int(1e300)` is a **trap**, not a clamp:
+    /// a hostile or stale payload must cost a row, never the screen.
+    private static func whole(_ value: Double?) -> Int64? {
+        guard let value, value.isFinite, value >= 0, value < 9_007_199_254_740_992 else { return nil }
+        return Int64(value)
+    }
+
     /// The order the daemon publishes in — blocked, then working, then the
     /// rest, each by most recent change — so the two lists cannot disagree
-    /// about which terminal matters.
+    /// about which terminal matters. `error` ranks with the rest here because
+    /// the daemon ranks it there; the screen still marks it as needing a
+    /// person, and the two are one change apart if that ordering is ever
+    /// revisited.
     public static func ordered(_ rows: [MachineTerminal]) -> [MachineTerminal] {
         func rank(_ row: MachineTerminal) -> Int {
             row.isBlocked ? 2 : row.isWorking ? 1 : 0
         }
-        return rows.sorted { first, second in
+        let sorted = rows.sorted { first, second in
             if rank(first) != rank(second) { return rank(first) > rank(second) }
             if first.since != second.since { return first.since > second.since }
             return first.address < second.address
         }
+        return Array(sorted.prefix(maxRows))
     }
 }
