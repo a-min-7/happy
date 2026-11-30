@@ -254,9 +254,11 @@ export async function startDaemon(): Promise<void> {
 
     // The herdr host, when `HAPPY_SESSION_HOST=herdr`. Looked up once: a
     // missing core is not re-probed per spawn, and the connection is shared
-    // by every spawn and stop. It answers even with the flag off, because a
-    // session started while the flag was on must still be stoppable after a
-    // restart without it.
+    // by every spawn and stop. It answers even with the flag off, so a stop
+    // in the same daemon run as the spawn does not depend on the flag still
+    // being set. The address itself is not persisted, so a session restored
+    // after a daemon restart stops by pid and its terminal record is left for
+    // `hc rm` — the fallback the host swap accepts.
     const isHerdrSessionHost = () => process.env.HAPPY_SESSION_HOST === 'herdr';
     let herdrHost: Promise<SessionHost | null> | null = null;
     const getHerdrHost = async (): Promise<SessionHost | null> => {
@@ -535,6 +537,18 @@ export async function startDaemon(): Promise<void> {
                 errorMessage: `Session webhook timeout for pid ${started.pid} in herdr terminal ${started.address}`
               });
             }, 15_000);
+            // A stop before the webhook has to end this wait, not leave it to
+            // the timeout: the person stopped it, and the spawn RPC should say
+            // so at once, as the plain path does.
+            pidToSpawnFailure.set(started.pid, (errorMessage) => {
+              clearTimeout(timeout);
+              pidToAwaiter.delete(started.pid);
+              pidToSpawnFailure.delete(started.pid);
+              resolve({
+                type: 'error',
+                errorMessage
+              });
+            });
             pidToAwaiter.set(started.pid, (completedSession) => {
               clearTimeout(timeout);
               logger.debug(`[DAEMON RUN] Session ${completedSession.happySessionId} fully spawned with webhook (herdr ${started.address})`);
@@ -995,10 +1009,22 @@ export async function startDaemon(): Promise<void> {
           if (session.herdrAddress) {
             // A herdr session is stopped through its terminal. Falling through
             // to the pid path would kill the process and leave the core's
-            // terminal record behind, pointing at nothing.
+            // terminal record behind, pointing at nothing. A core that is gone
+            // leaves only the process, so that is the fallback.
             const address = session.herdrAddress;
             void getHerdrHost()
-              .then((host) => host?.kill(address))
+              .then(async (host) => {
+                if (host) {
+                  await host.kill(address);
+                  return;
+                }
+                try {
+                  process.kill(pid, 'SIGTERM');
+                  logger.debug(`[DAEMON RUN] No herdr core; sent SIGTERM to session pid ${pid}`);
+                } catch (error) {
+                  logger.debug(`[DAEMON RUN] Failed to kill session pid ${pid}:`, error);
+                }
+              })
               .catch((error) => logger.debug(`[DAEMON RUN] herdr kill failed for ${sessionId}:`, error));
             return true;
           }
