@@ -37,6 +37,12 @@ export interface SessionHost {
      */
     run(request: RunRequest): Promise<StartedSession>;
     kill(address: string): Promise<void>;
+    /**
+     * Kills the terminal only if `pid` is still the process running in it.
+     * False means the address now belongs to something else — a stale
+     * registry entry met a reused pid — and the caller must not kill it.
+     */
+    killOwned(address: string, pid: number): Promise<boolean>;
     close(): void;
 }
 
@@ -117,6 +123,13 @@ export function herdrSessionHost(options: SessionHostOptions): SessionHost {
         async kill(address: string): Promise<void> {
             const core = await connected();
             await core.call('terminal.kill', { terminal: address });
+        },
+        async killOwned(address: string, pid: number): Promise<boolean> {
+            const core = await connected();
+            const record = (await core.call('terminal.get', { terminal: address })) as { pid?: unknown } | null;
+            if (record?.pid !== pid) return false;
+            await core.call('terminal.kill', { terminal: address });
+            return true;
         },
         close(): void {
             session?.close();
