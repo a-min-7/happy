@@ -409,6 +409,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             herdrCoreSession = coreSession;
             await watchTerminalState(coreSession, herdrTerminal, (state) => {
                 const blocked = state === 'blocked' && currentRunMode === 'local';
+                logger.debug(`[START] terminal ${herdrTerminal} reported ${state}; shown as waiting: ${blocked}`);
                 session.updateAgentState((current) => applyTerminalBlocked(current, blocked));
             });
         })().catch((error) => {
