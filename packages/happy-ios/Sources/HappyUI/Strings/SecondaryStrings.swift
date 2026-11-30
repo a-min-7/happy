@@ -122,6 +122,7 @@ extension Strings {
         public static var cliNotFound: String { localized("machine.cliNotFound", "Not found") }
         public static var lastDetected: String { localized("machine.lastDetected", "Last Detected") }
         public static var sessions: String { localized("tabs.sessions", "Sessions") }
+        public static var terminals: String { localized("machine.terminals", "Terminals") }
         public static var machineGroup: String { localized("machine.machineGroup", "Machine") }
         public static var host: String { localized("machine.host", "Host") }
         public static var machineId: String { localized("machine.machineId", "Machine ID") }

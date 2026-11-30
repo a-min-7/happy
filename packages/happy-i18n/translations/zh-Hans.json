@@ -921,6 +921,7 @@
     "machine.lastKnownPid": "最后已知 PID",
     "machine.lastKnownHttpPort": "最后已知 HTTP 端口",
     "machine.startedAt": "启动时间",
+    "machine.terminals": "终端",
     "machine.cliVersion": "CLI 版本",
     "machine.daemonStateVersion": "守护进程状态版本",
     "machine.activeSessions": {

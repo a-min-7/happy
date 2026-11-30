@@ -214,6 +214,10 @@ public struct MachineDetailsModel: Equatable, Sendable {
     /// The five most recently updated sessions on this machine.
     public var recentSessions: [RecentSession]
 
+    /// The core's terminals, when the daemon runs beside one. Empty for every
+    /// daemon that predates the field, which is most of them.
+    public var terminals: [MachineTerminal]
+
     public var host: String
     public var username: String?
     public var homeDirectory: String?
@@ -274,6 +278,7 @@ public struct MachineDetailsModel: Equatable, Sendable {
             daemon = nil
         }
         daemonStateVersion = machine.daemonStateVersion
+        terminals = MachineTerminal.ordered(MachineTerminal.rows(from: machine.daemonState))
 
         if let cli = metadata?["cliAvailability"], case .object = cli {
             let rig = cli["rig"]
