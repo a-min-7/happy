@@ -21,6 +21,34 @@ import { FrameKind, FrameReader, RPC_CHANNEL, encodeFrame, type Frame } from './
 /** The hello the Rust client opens with, byte for byte. */
 export const HELLO_REQUEST = '{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}\n';
 
+/**
+ * The core API generation this client speaks. A generation change needs a
+ * matching client update, so a different one is refused rather than guessed
+ * at (herdr-app's `GENERATION`).
+ */
+export const GENERATION = 1;
+
+/** What this client calls: a core missing one of these cannot serve it. */
+export const USES = [
+    'terminal.run',
+    'terminal.list',
+    'terminal.kill',
+    'terminal.label',
+    'terminal.attach',
+    'terminal.keep',
+    'doc.get',
+    'doc.set',
+    'events.subscribe',
+] as const;
+
+/** Why this core cannot serve this client, or null when it can. */
+export function coreMismatch(hello: HelloResult): string | null {
+    if (hello.generation > GENERATION) return `herdr-core speaks generation ${hello.generation}; this build knows ${GENERATION}`;
+    if (hello.generation < GENERATION) return `herdr-core is older than this build needs (generation ${hello.generation})`;
+    const missing = USES.filter((method) => !hello.methods.includes(method));
+    return missing.length === 0 ? null : `herdr-core is missing ${missing.join(', ')}`;
+}
+
 /** What the core answers in `result`, as far as this client reads it. */
 export interface HelloResult {
     core: { id: string; name: string };
@@ -144,6 +172,11 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
             const hello = reply?.result as HelloResult | undefined;
             if (!hello || typeof hello.generation !== 'number' || !Array.isArray(hello.methods)) {
                 refuse(new Error(`hc connect did not answer the hello: ${line.slice(0, 200)}`));
+                return;
+            }
+            const mismatch = coreMismatch(hello);
+            if (mismatch) {
+                refuse(new Error(mismatch));
                 return;
             }
             answered = true;
