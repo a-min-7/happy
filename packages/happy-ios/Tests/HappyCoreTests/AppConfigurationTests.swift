@@ -11,14 +11,18 @@ final class AppConfigurationTests: XCTestCase {
         .appendingPathComponent("../../App")
         .standardizedFileURL
 
+    func plist(named name: String) throws -> [String: Any] {
+        let data = try Data(contentsOf: appDirectory.appendingPathComponent(name))
+        return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    }
+
     func plist(_ variant: AppVariant) throws -> [String: Any] {
         let name = switch variant {
         case .development: "Info-Development.plist"
         case .preview: "Info-Preview.plist"
         case .production: "Info-Production.plist"
         }
-        let data = try Data(contentsOf: appDirectory.appendingPathComponent(name))
-        return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        return try plist(named: name)
     }
 
     func testVariantKeys() throws {
@@ -102,6 +106,53 @@ final class AppConfigurationTests: XCTestCase {
             let schemes = (info["CFBundleURLTypes"] as? [[String: Any]])?.compactMap { $0["CFBundleURLSchemes"] as? [String] }
             XCTAssertEqual(schemes, [["happy"], ["com.googleusercontent.apps.$(HAPPY_GOOGLE_CLIENT)"]])
         }
+    }
+
+    /// The selfhost build (`project.yml`, `Selfhost`): a personal relay, so it
+    /// carries none of the upstream services — no Google client, PostHog,
+    /// RevenueCat or call agent — and no push or associated domains. It
+    /// behaves as a production build, which hides Happy Cloud's entry points
+    /// while leaving a scanned server's own sign-in working.
+    func testTheSelfhostBuildLeavesOutTheUpstreamServices() throws {
+        let info = try plist(named: "Info-Selfhost.plist")
+        XCTAssertEqual(info["HappyAppVariant"] as? String, AppVariant.production.rawValue)
+        XCTAssertEqual(info["CFBundleDisplayName"] as? String, "Happy (mnck)")
+        for key in ["GIDClientID", "HappyPostHogKey", "HappyRevenueCatAppleKey", "HappyCallAgentID"] {
+            XCTAssertNil(info[key], key)
+        }
+        let types = (info["CFBundleURLTypes"] as? [[String: Any]])?.compactMap { $0["CFBundleURLSchemes"] as? [String] }
+        XCTAssertEqual(types, [["happy"]])
+        // Production-style ATS, as the RN selfhost variant had.
+        let ats = try XCTUnwrap(info["NSAppTransportSecurity"] as? [String: Bool])
+        XCTAssertEqual(ats, ["NSAllowsLocalNetworking": true])
+        XCTAssertNil(info["UIBackgroundModes"])
+        XCTAssertEqual(
+            info["NSCameraUsageDescription"] as? String,
+            "Allow Happy (mnck) to access your camera to scan QR codes and share photos with AI."
+        )
+        XCTAssertNotNil(info["NSMicrophoneUsageDescription"] as? String)
+        XCTAssertNotNil(info["NSSpeechRecognitionUsageDescription"] as? String)
+        XCTAssertEqual(
+            info["CFBundleShortVersionString"] as? String,
+            try plist(.production)["CFBundleShortVersionString"] as? String
+        )
+    }
+
+    /// The configuration the plist above belongs to: its own bundle id, its
+    /// own Info.plist, the call-agent flag, and no entitlements file — push,
+    /// associated domains and Sign in with Apple are what a Personal Team
+    /// cannot provision.
+    func testTheSelfhostConfigurationIsWired() throws {
+        let packageDirectory = appDirectory.deletingLastPathComponent()
+        let project = try String(contentsOf: packageDirectory.appendingPathComponent("project.yml"), encoding: .utf8)
+        let lines = project.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let bundle = try XCTUnwrap(lines.firstIndex(of: "PRODUCT_BUNDLE_IDENTIFIER: ai.mnck.happy"), "Selfhost configuration")
+        let near = lines[bundle..<min(lines.count, bundle + 4)]
+        XCTAssertTrue(near.contains("INFOPLIST_FILE: App/Info-Selfhost.plist"))
+        XCTAssertTrue(near.contains("HAPPY_RELEASE_WITHOUT_CALL_AGENT: 1"))
+        XCTAssertFalse(near.contains { $0.hasPrefix("CODE_SIGN_ENTITLEMENTS:") })
+        XCTAssertFalse(near.contains { $0.hasPrefix("HAPPY_GOOGLE_CLIENT:") })
+        XCTAssertTrue(lines.contains("Selfhost: release"), "Selfhost is a configuration")
     }
 
     func testBuildFilesUseTheRNBundleIds() throws {
