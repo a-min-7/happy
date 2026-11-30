@@ -15,10 +15,11 @@ enum SettingsAlerts {
 
 /// The active account's server host, for rows that name it; nil on the
 /// default server. Each account has its own server, so this reads the
-/// session, not the server the sign-in screens would pick.
+/// session, not the server the sign-in screens would pick. "Default" is the
+/// build's own (a selfhost build's relay), not the hosted constant.
 @MainActor
 func activeServerHost(_ context: AppContext) -> String? {
-    guard let url = context.account.session?.api.serverURL, url != ServerConfig.defaultServerURL else { return nil }
+    guard let url = context.account.session?.api.serverURL, url != ServerConfig.buildDefaultServerURL() else { return nil }
     guard let host = url.host else { return url.absoluteString }
     return url.port.map { "\(host):\($0)" } ?? host
 }
