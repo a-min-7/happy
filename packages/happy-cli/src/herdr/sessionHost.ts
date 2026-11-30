@@ -20,6 +20,12 @@ export interface RunRequest {
     argv: string[];
     cwd: string;
     labels: Record<string, string>;
+    /**
+     * The session's environment. A core terminal inherits the *core's*
+     * environment, not the daemon's, so the daemon's own credentials only
+     * reach the session if they are sent here.
+     */
+    env?: Record<string, string>;
     size?: { cols: number; rows: number };
 }
 
@@ -71,7 +77,7 @@ export function herdrSessionHost(options: SessionHostOptions): SessionHost {
             const params: Record<string, unknown> = {
                 argv: request.argv,
                 cwd: request.cwd,
-                env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'herdr' },
+                env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'herdr', ...request.env },
                 labels: request.labels,
                 keep: true,
             };
