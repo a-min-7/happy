@@ -541,17 +541,20 @@ export async function startDaemon(): Promise<void> {
               pidToAwaiter.delete(started.pid);
               pidToSpawnFailure.delete(started.pid);
               // A spawn that is reported as failed must not leave a session
-              // behind: a handled `keep: true` terminal would outlive even
-              // this daemon, with nothing holding a reference to it.
+              // behind: a `keep: true` terminal would outlive even this
+              // daemon, with nothing holding a reference to it. The answer is
+              // sent after the attempt, so "stopped before reporting" holds.
+              logger.debug(`[DAEMON RUN] Session webhook timeout for pid ${started.pid} (herdr ${started.address})`);
               void host
                 .kill(started.address)
-                .then(() => herdrTerminals.forget(started.pid))
-                .catch((error) => logger.debug(`[DAEMON RUN] Could not stop the timed-out terminal ${started.address}:`, error));
-              logger.debug(`[DAEMON RUN] Session webhook timeout for pid ${started.pid} (herdr ${started.address})`);
-              resolve({
-                type: 'error',
-                errorMessage: `Session webhook timeout for pid ${started.pid} in herdr terminal ${started.address}`
-              });
+                .catch((error) => logger.debug(`[DAEMON RUN] Could not stop the timed-out terminal ${started.address}:`, error))
+                .finally(() => {
+                  herdrTerminals.forget(started.pid);
+                  resolve({
+                    type: 'error',
+                    errorMessage: `Session webhook timeout for pid ${started.pid} in herdr terminal ${started.address}`
+                  });
+                });
             }, 15_000);
             // A stop before the webhook has to end this wait, not leave it to
             // the timeout: the person stopped it, and the spawn RPC should say
@@ -1030,13 +1033,19 @@ export async function startDaemon(): Promise<void> {
             // terminal record behind, pointing at nothing. A core that is gone
             // leaves only the process, so that is the fallback.
             const address = herdrAddress;
+            // The entry has served its purpose whether the kill succeeds or
+            // not, and leaving it could later meet a reused pid.
+            herdrTerminals.forget(pid);
             void getHerdrHost()
               .then(async (host) => {
                 if (host) {
                   try {
-                    await host.kill(address);
-                    herdrTerminals.forget(pid);
-                    return;
+                    // Only kill it if it is still ours: a stale entry can meet
+                    // a reused pid, and that terminal is not ours to kill.
+                    if (await host.killOwned(address, pid)) {
+                      return;
+                    }
+                    logger.debug(`[DAEMON RUN] Terminal ${address} no longer runs pid ${pid}; stopping the process instead`);
                   } catch (error) {
                     logger.debug(`[DAEMON RUN] herdr kill failed for ${sessionId}, falling back to the pid:`, error);
                   }

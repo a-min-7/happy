@@ -118,6 +118,20 @@ describe('herdrSessionHost', () => {
         expect(core.calls).toEqual([{ method: 'terminal.kill', params: { terminal: 't7' } }]);
     });
 
+    it('kills only when the terminal still runs the pid it was told about', async () => {
+        const core = fakeCore({ pid: 4242 });
+        const host = herdrSessionHost({ bin: 'hc', connect: async () => core.session });
+        await expect(host.killOwned('t7', 4242)).resolves.toBe(true);
+        expect(core.calls.map((call) => call.method)).toEqual(['terminal.get', 'terminal.kill']);
+    });
+
+    it('leaves a terminal alone when a reused pid points at someone else’s', async () => {
+        const core = fakeCore({ pid: 9999 });
+        const host = herdrSessionHost({ bin: 'hc', connect: async () => core.session });
+        await expect(host.killOwned('t7', 4242)).resolves.toBe(false);
+        expect(core.calls.map((call) => call.method)).toEqual(['terminal.get']);
+    });
+
     it('reuses one connection and closes it once', async () => {
         const core = fakeCore();
         let connects = 0;
