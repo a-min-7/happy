@@ -531,6 +531,7 @@ export async function startDaemon(): Promise<void> {
           return new Promise((resolve) => {
             const timeout = setTimeout(() => {
               pidToAwaiter.delete(started.pid);
+              pidToSpawnFailure.delete(started.pid);
               logger.debug(`[DAEMON RUN] Session webhook timeout for pid ${started.pid} (herdr ${started.address})`);
               resolve({
                 type: 'error',
@@ -551,6 +552,7 @@ export async function startDaemon(): Promise<void> {
             });
             pidToAwaiter.set(started.pid, (completedSession) => {
               clearTimeout(timeout);
+              pidToSpawnFailure.delete(started.pid);
               logger.debug(`[DAEMON RUN] Session ${completedSession.happySessionId} fully spawned with webhook (herdr ${started.address})`);
               resolve({
                 type: 'success',
@@ -1015,12 +1017,19 @@ export async function startDaemon(): Promise<void> {
             void getHerdrHost()
               .then(async (host) => {
                 if (host) {
-                  await host.kill(address);
-                  return;
+                  try {
+                    await host.kill(address);
+                    return;
+                  } catch (error) {
+                    logger.debug(`[DAEMON RUN] herdr kill failed for ${sessionId}, falling back to the pid:`, error);
+                  }
                 }
+                // No core, or a core that refused the kill: the process is
+                // the only thing left to stop, and reporting a stop that did
+                // not happen is worse than a left-behind terminal record.
                 try {
                   process.kill(pid, 'SIGTERM');
-                  logger.debug(`[DAEMON RUN] No herdr core; sent SIGTERM to session pid ${pid}`);
+                  logger.debug(`[DAEMON RUN] Sent SIGTERM to session pid ${pid} after the terminal could not be killed`);
                 } catch (error) {
                   logger.debug(`[DAEMON RUN] Failed to kill session pid ${pid}:`, error);
                 }
