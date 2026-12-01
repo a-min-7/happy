@@ -33,4 +33,16 @@ describe('applyTerminalBlocked', () => {
         const empty: AgentStateWithRequests = {};
         expect(applyTerminalBlocked(empty, false)).toBe(empty);
     });
+
+    it('names the terminal, so a client can open it instead of answering', () => {
+        const state = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        const request = state.requests?.[TERMINAL_BLOCKED_REQUEST];
+        expect(request?.arguments).toMatchObject({ terminal: 't4' });
+        expect(typeof (request?.arguments as { note?: unknown })?.note).toBe('string');
+    });
+
+    it('leaves the address out when the daemon does not know one', () => {
+        const state = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000);
+        expect(state.requests?.[TERMINAL_BLOCKED_REQUEST]?.arguments).not.toHaveProperty('terminal');
+    });
 });

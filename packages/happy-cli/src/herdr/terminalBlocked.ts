@@ -8,6 +8,11 @@
  * its own so it can never collide with a real permission request. It is pure
  * and idempotent: the caller applies whatever the watch last said, as often as
  * it likes, and the state only changes when the answer does.
+ *
+ * The request is not a decision: nothing is allowed or denied, and the answer
+ * is in the terminal. `arguments.terminal` carries the address the daemon
+ * watches (`HC_TERMINAL_ID`), so a client that has the machine — the session's
+ * own metadata names it — can open that terminal instead of offering buttons.
  */
 
 /** Deliberately not a tool name: nothing dispatches on it. */
@@ -21,6 +26,7 @@ export function applyTerminalBlocked<State extends AgentStateWithRequests>(
     state: State,
     blocked: boolean,
     now: number = Date.now(),
+    terminal?: string,
 ): State {
     const requests = { ...(state.requests ?? {}) };
     if (!blocked) {
@@ -33,6 +39,7 @@ export function applyTerminalBlocked<State extends AgentStateWithRequests>(
         tool: 'terminal',
         arguments: {
             note: 'This session is waiting in its terminal. Answer there, or switch it to remote to answer from here.',
+            ...(terminal ? { terminal } : {}),
         },
         createdAt: now,
     };
