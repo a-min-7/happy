@@ -53,7 +53,6 @@ public struct MachineActions: Sendable {
             params["fallbackReason"] = .string(fallback.reason)
             if let value = fallback.payload { params["fallback"] = value }
             let result = try await call(machineId: machineId, method: "resume-happy-session", params: .object(params))
-            if let error = result["error"]?.stringValue { return .error(errorMessage: error) }
             return Self.normalizeSpawnSessionResult(result)
         } catch { return .error(errorMessage: opsError(error)) }
     }
@@ -238,6 +237,12 @@ public struct MachineActions: Sendable {
         let result = try await rpc.call(method: "\(machineId):\(method)", params: cipher.encrypt(params))
         guard result.ok else { throw SessionActionError.failed(result.error ?? "RPC call failed") }
         guard let sealed = result.result, let answer = cipher.decrypt(base64: sealed) else { throw SessionOpsError.malformedResponse }
+        // A handler that threw is sealed as `{error}` inside a reply the
+        // relay still acks `ok`, so an `error` field is the daemon's refusal
+        // — never a result to read a field out of. Without this every
+        // refusal (`unknown terminal`, `is working`, a lost core) read as
+        // success with empty answers.
+        if let refusal = answer["error"]?.stringValue { throw SessionActionError.failed(refusal) }
         return answer
     }
 
