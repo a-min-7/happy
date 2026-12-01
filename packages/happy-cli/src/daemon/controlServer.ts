@@ -14,6 +14,7 @@ import { TrackedSession, SessionEncryptionData } from './types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import type { TerminalVerbs } from '@/herdr/terminalOps';
 import type { AttachVerbs } from '@/herdr/attach';
+import type { CcrCatalogue } from '@/ccr/models';
 
 export function createDaemonControlServer({
   getChildren,
@@ -22,6 +23,7 @@ export function createDaemonControlServer({
   markTerminalsSeen,
   terminalOps,
   attachOps,
+  modelsCatalog,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -39,6 +41,8 @@ export function createDaemonControlServer({
   terminalOps?: TerminalVerbs;
   /** The polled attach, for exercising it without a phone. */
   attachOps?: AttachVerbs;
+  /** The models this machine can be asked for, for exercising it without a phone. */
+  modelsCatalog?: () => Promise<CcrCatalogue | null>;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -159,6 +163,26 @@ export function createDaemonControlServer({
         }
       }
     }, async () => ({ terminals: getTerminals?.() ?? [] }));
+
+    // The models this machine can be asked for, from its gateway.
+    typed.post('/models', {
+      schema: {
+        response: {
+          200: z.object({
+            models: z.array(z.object({ id: z.string(), provider: z.string() })),
+            defaultModel: z.string().nullable(),
+            fetchedAt: z.number().nullable()
+          })
+        }
+      }
+    }, async () => {
+      const catalogue = modelsCatalog ? await modelsCatalog() : null;
+      return {
+        models: catalogue?.models ?? [],
+        defaultModel: catalogue?.defaultModel ?? null,
+        fetchedAt: catalogue?.fetchedAt ?? null
+      };
+    });
 
     // Mark terminals as looked at. The body is passed through unvalidated on
     // purpose: the marker drops a malformed row exactly as it does when the

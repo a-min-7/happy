@@ -11,6 +11,7 @@ import { MachineMetadata, DaemonState, Machine, Update, UpdateMachineBody } from
 import { registerCommonHandlers, SpawnSessionOptions, SpawnSessionResult } from '../modules/common/registerCommonHandlers';
 import type { TerminalVerbs } from '@/herdr/terminalOps';
 import type { AttachVerbs } from '@/herdr/attach';
+import type { CcrCatalogue } from '@/ccr/models';
 import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { backoff } from '@/utils/time';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
@@ -142,6 +143,12 @@ type MachineRpcHandlers = {
      * daemon because the relay's machine RPC has no stream of its own.
      */
     attachOps?: AttachVerbs;
+    /**
+     * The models this machine can be asked for, from its CCR gateway. The
+     * app builds a new session's model picker from this; a daemon without a
+     * gateway answers nothing and the app keeps its own list.
+     */
+    modelsCatalog?: () => Promise<CcrCatalogue | null>;
 }
 
 function requireNonEmptyString(value: unknown, name: string): string {
@@ -197,7 +204,8 @@ export class ApiMachineClient {
         requestShutdown,
         markTerminalsSeen,
         terminalOps,
-        attachOps
+        attachOps,
+        modelsCatalog
     }: MachineRpcHandlers) {
         this.resumeSessionHandler = resumeSession ?? null;
 
@@ -385,6 +393,18 @@ export class ApiMachineClient {
             this.rpcHandlerManager.registerHandler('terminal-read', (params: unknown) => terminalOps.read(params));
             this.rpcHandlerManager.registerHandler('terminal-send', (params: unknown) => terminalOps.send(params));
             this.rpcHandlerManager.registerHandler('terminal-keys', (params: unknown) => terminalOps.keys(params));
+        }
+
+        // The models this machine can be asked for, from its gateway.
+        if (modelsCatalog) {
+            this.rpcHandlerManager.registerHandler('machine-models', async () => {
+                const catalogue = await modelsCatalog();
+                return {
+                    models: catalogue?.models ?? [],
+                    defaultModel: catalogue?.defaultModel ?? null,
+                    fetchedAt: catalogue?.fetchedAt ?? null
+                };
+            });
         }
 
         // A polled attach: start, poll after a cursor, stop.
