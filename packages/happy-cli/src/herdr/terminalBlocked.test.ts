@@ -1,48 +1,73 @@
 /**
  * Applying a blocked terminal to an agent state: it appears while blocked,
- * disappears when not, never collides with a real request, and leaves the
- * state object alone when nothing about it changes.
+ * disappears (as a canceled request) when not, never collides with a real
+ * request, and leaves the state object alone when nothing about it changes.
  */
 import { describe, expect, it } from 'vitest';
 import { applyTerminalBlocked, TERMINAL_BLOCKED_REQUEST, type AgentStateWithRequests } from './terminalBlocked';
 
 const realRequest = { tool: 'Bash', arguments: { command: 'ls' }, createdAt: 1 };
+const blockedIds = (state: AgentStateWithRequests): string[] =>
+    Object.keys(state.requests ?? {}).filter((id) => id.startsWith(TERMINAL_BLOCKED_REQUEST));
 
 describe('applyTerminalBlocked', () => {
     it('adds a request of its own while blocked', () => {
         const state = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000);
-        expect(Object.keys(state.requests ?? {})).toEqual([TERMINAL_BLOCKED_REQUEST]);
-        expect(state.requests?.[TERMINAL_BLOCKED_REQUEST]).toMatchObject({ tool: 'terminal', createdAt: 1000 });
+        expect(blockedIds(state)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:1000`]);
+        expect(state.requests?.[`${TERMINAL_BLOCKED_REQUEST}:1000`]).toMatchObject({ tool: 'terminal', createdAt: 1000 });
     });
 
     it('keeps an agent’s own requests untouched', () => {
         const state = applyTerminalBlocked<AgentStateWithRequests>({ requests: { real: realRequest } }, true, 1000);
         expect(state.requests?.real).toEqual(realRequest);
-        expect(state.requests?.[TERMINAL_BLOCKED_REQUEST]).toBeDefined();
+        expect(blockedIds(state)).toHaveLength(1);
     });
 
-    it('removes only its own request', () => {
+    it('removes only its own request, and says it was canceled', () => {
         const blocked = applyTerminalBlocked<AgentStateWithRequests>({ requests: { real: realRequest } }, true, 1000);
-        const cleared = applyTerminalBlocked(blocked, false);
+        const id = blockedIds(blocked)[0];
+        const cleared = applyTerminalBlocked(blocked, false, 2000);
         expect(cleared.requests).toEqual({ real: realRequest });
+        // A request that just vanished would stay pending on the phone; the
+        // completed shape is the one clients reconcile.
+        expect(cleared.completedRequests?.[id]).toMatchObject({ tool: 'terminal', status: 'canceled', completedAt: 2000 });
     });
 
     it('is idempotent, returning the same object when nothing changes', () => {
-        const once = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000);
-        expect(applyTerminalBlocked(once, true, 2000)).toBe(once);
+        const once = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        expect(applyTerminalBlocked(once, true, 2000, 't4')).toBe(once);
         const empty: AgentStateWithRequests = {};
         expect(applyTerminalBlocked(empty, false)).toBe(empty);
     });
 
     it('names the terminal, so a client can open it instead of answering', () => {
         const state = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
-        const request = state.requests?.[TERMINAL_BLOCKED_REQUEST];
+        const request = state.requests?.[`${TERMINAL_BLOCKED_REQUEST}:1000`];
         expect(request?.arguments).toMatchObject({ terminal: 't4' });
         expect(typeof (request?.arguments as { note?: unknown })?.note).toBe('string');
     });
 
     it('leaves the address out when the daemon does not know one', () => {
         const state = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000);
-        expect(state.requests?.[TERMINAL_BLOCKED_REQUEST]?.arguments).not.toHaveProperty('terminal');
+        expect(state.requests?.[`${TERMINAL_BLOCKED_REQUEST}:1000`]?.arguments).not.toHaveProperty('terminal');
+    });
+
+    it('corrects an address left over from a previous terminal', () => {
+        const stale = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        const id = blockedIds(stale)[0];
+        const fixed = applyTerminalBlocked(stale, true, 2000, 't5');
+        expect(blockedIds(fixed)).toEqual([id]);
+        expect((fixed.requests?.[id]?.arguments as { terminal?: string })?.terminal).toBe('t5');
+        expect(fixed.requests?.[id]?.createdAt).toBe(1000);
+    });
+
+    it('gives a second blocked prompt an id of its own', () => {
+        const first = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        const cleared = applyTerminalBlocked(first, false, 2000);
+        const again = applyTerminalBlocked(cleared, true, 3000, 't4');
+        // A client keys requests by id: reusing one would make the second
+        // prompt invisible once the first was answered.
+        expect(blockedIds(again)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:3000`]);
+        expect(blockedIds(first)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:1000`]);
     });
 });

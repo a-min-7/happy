@@ -8,9 +8,14 @@ final class TerminalInteractionTests: XCTestCase {
     func testTheBlockedRequestNamesItsTerminal() {
         let input: JSONValue = .object(["note": .string("answer there"), "terminal": .string("emmy/t4")])
         XCTAssertEqual(TerminalBlocked.address(id: "herdr:terminal-blocked", input: input), "emmy/t4")
+        // Each blocked prompt has an id of its own, under the same prefix.
+        XCTAssertEqual(TerminalBlocked.address(id: "herdr:terminal-blocked:1000", input: input), "emmy/t4")
+        XCTAssertTrue(TerminalBlocked.isRequest("herdr:terminal-blocked:1000"))
     }
 
     func testARealPermissionIsNotTheBlockedRequest() {
+        XCTAssertFalse(TerminalBlocked.isRequest("real-request"))
+        XCTAssertFalse(TerminalBlocked.isRequest("herdr:terminal-blocked-x"))
         XCTAssertNil(TerminalBlocked.address(id: "real-request", input: .object(["terminal": .string("t4")])))
     }
 
