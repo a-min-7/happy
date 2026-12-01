@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GENERATION, USES, type CoreSession, type HelloResult } from './connect';
-import { MAX_READ_CHARS, MAX_READ_LINES, MAX_SEND_CHARS, terminalVerbs, type TerminalOpDeps } from './terminalOps';
+import { MAX_KEYS, MAX_READ_CHARS, MAX_READ_LINES, MAX_SEND_CHARS, terminalVerbs, type TerminalOpDeps } from './terminalOps';
 import type { TerminalRow } from './terminals';
 
 const HELLO: HelloResult = {
@@ -65,6 +65,19 @@ describe('read', () => {
 
         const result = await verbs.read({ address: 't4' }) as { text: string; complete: boolean };
         expect(result.text).toHaveLength(MAX_READ_CHARS);
+        expect(result.complete).toBe(false);
+    });
+
+    it('never cuts between the halves of a surrogate pair', async () => {
+        const calls: Array<{ method: string; params: unknown }> = [];
+        const emoji = '\uD83D\uDE00';
+        const text = 'a'.repeat(MAX_READ_CHARS - 1) + emoji + 'tail';
+        const verbs = terminalVerbs(deps([row()], calls, { text, complete: true, how: 'screen' }));
+
+        const result = await verbs.read({ address: 't4' }) as { text: string; complete: boolean };
+        expect(result.text).toHaveLength(MAX_READ_CHARS - 1);
+        const last = result.text.charCodeAt(result.text.length - 1);
+        expect(last >= 0xd800 && last <= 0xdbff).toBe(false);
         expect(result.complete).toBe(false);
     });
 
@@ -130,6 +143,15 @@ describe('keys', () => {
 
         await expect(verbs.keys({ address: 't4', keys: ['x'] })).rejects.toThrow('key x is not allowed');
         await expect(verbs.keys({ address: 't4', keys: [] })).rejects.toThrow('keys are required');
+        expect(calls).toEqual([]);
+    });
+
+    it('refuses more keys than one call may press', async () => {
+        const calls: Array<{ method: string; params: unknown }> = [];
+        const verbs = terminalVerbs(deps([row()], calls));
+
+        await expect(verbs.keys({ address: 't4', keys: Array(MAX_KEYS + 1).fill('enter') }))
+            .rejects.toThrow(`at most ${MAX_KEYS} keys`);
         expect(calls).toEqual([]);
     });
 });

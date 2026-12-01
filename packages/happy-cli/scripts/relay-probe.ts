@@ -98,23 +98,27 @@ async function main(): Promise<void> {
     let total = 0;
     let lastData = 0;
     let closed = false;
-    while (performance.now() - openedAt < 12000) {
-        const answer = await rpc<{ chunks: Array<{ seq: number; data: string }>; next: number; closed: boolean }>(
-            'terminal-attach-poll', { id, cursor });
-        closed = answer.closed;
-        if (answer.chunks.length > 0) {
-            const bytes = answer.chunks.reduce((sum, chunk) => sum + Buffer.from(chunk.data, 'base64').length, 0);
-            if (firstAt === 0) { firstAt = performance.now() - openedAt; firstBytes = bytes; }
-            if (performance.now() - openedAt < 1000) burst += bytes;
-            total += bytes;
-            cursor = answer.next;
-            lastData = performance.now();
+    try {
+        while (performance.now() - openedAt < 12000) {
+            const answer = await rpc<{ chunks: Array<{ seq: number; data: string }>; next: number; closed: boolean }>(
+                'terminal-attach-poll', { id, cursor });
+            closed = answer.closed;
+            if (answer.chunks.length > 0) {
+                const bytes = answer.chunks.reduce((sum, chunk) => sum + Buffer.from(chunk.data, 'base64').length, 0);
+                if (firstAt === 0) { firstAt = performance.now() - openedAt; firstBytes = bytes; }
+                if (performance.now() - openedAt < 1000) burst += bytes;
+                total += bytes;
+                cursor = answer.next;
+                lastData = performance.now();
+            }
+            if (closed) break;
+            if (lastData > 0 && performance.now() - lastData > 700) break;
         }
-        if (closed) break;
-        if (lastData > 0 && performance.now() - lastData > 700) break;
+    } finally {
+        // A failed poll must not leave an attach holding one of the four slots.
+        await rpc('terminal-attach-stop', { id }).catch(() => {});
     }
     const elapsed = performance.now() - openedAt;
-    await rpc('terminal-attach-stop', { id });
     console.log(`attach start returned in ${startMs.toFixed(0)} ms`);
     console.log(`attach first chunks at ${firstAt.toFixed(0)} ms: ${firstBytes} B`);
     console.log(`attach burst in 1 s: ${burst} B; total in ${(elapsed / 1000).toFixed(1)} s: ${total} B; closed: ${closed}`);

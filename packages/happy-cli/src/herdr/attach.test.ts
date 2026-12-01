@@ -4,8 +4,8 @@
  * (and says so) instead of growing without bound. The connection is injected,
  * so no test needs herdr-core.
  */
-import { describe, expect, it } from 'vitest';
-import { MAX_ATTACHES, MAX_BUFFERED_BYTES, terminalAttach, type AttachDeps } from './attach';
+import { describe, expect, it, vi } from 'vitest';
+import { MAX_ATTACHES, MAX_BUFFERED_BYTES, IDLE_MS, terminalAttach, type AttachDeps } from './attach';
 import { GENERATION, USES, type CoreSession, type HelloResult } from './connect';
 import { FrameKind, type Frame } from './frames';
 import type { TerminalRow } from './terminals';
@@ -32,7 +32,7 @@ interface FakeCore {
     emit(channel: number, kind: number, text: string): void;
 }
 
-function core(reply: unknown = { channel: CHANNEL, observe: true }): FakeCore {
+function core(reply: unknown = { channel: CHANNEL, observe: true }, onCall?: (fake: FakeCore) => void): FakeCore {
     const calls: Array<{ method: string; params: unknown }> = [];
     const frames: Array<{ channel: number; kind: number; payload: Buffer }> = [];
     const handlers: Array<(frame: Frame) => void> = [];
@@ -44,6 +44,7 @@ function core(reply: unknown = { channel: CHANNEL, observe: true }): FakeCore {
             hello: HELLO,
             call: async (method: string, params?: unknown) => {
                 calls.push({ method, params });
+                onCall?.(fake);
                 return reply;
             },
             onFrame: (handler) => {
@@ -195,5 +196,46 @@ describe('stop', () => {
         expect(fake.closed).toBe(true);
         await expect(verbs.poll({ id })).rejects.toThrow('unknown attach');
         await expect(verbs.stop({ id })).resolves.toEqual({ stopped: false });
+    });
+});
+
+describe('the review findings', () => {
+    it('keeps frames that arrive with the reply, before the channel is known', async () => {
+        const fake = core(undefined, (self) => self.emit(CHANNEL, FrameKind.data, 'early'));
+        const verbs = terminalAttach(deps([row()], [fake]));
+
+        const { id } = await verbs.start({ address: 't4' });
+        const answer = await verbs.poll({ id, cursor: 0 });
+        expect(answer.chunks.map((chunk) => chunk.data)).toEqual([Buffer.from('early').toString('base64')]);
+    });
+
+    it('credits a chunk once, even when the cursor is repeated', async () => {
+        const fake = core();
+        const verbs = terminalAttach(deps([row()], [fake]));
+        const { id } = await verbs.start({ address: 't4' });
+
+        fake.emit(CHANNEL, FrameKind.data, '1234567890');
+        await verbs.poll({ id, cursor: 0 });
+        await verbs.poll({ id, cursor: 0 });
+
+        const credits = fake.frames.filter((frame) => frame.kind === FrameKind.credit);
+        expect(credits).toHaveLength(1);
+        expect(credits[0].payload.readUInt32LE(0)).toBe(10);
+    });
+
+    it('frees the slot of an attach nobody polls', async () => {
+        vi.useFakeTimers();
+        try {
+            const fakes = Array.from({ length: MAX_ATTACHES + 1 }, () => core());
+            const verbs = terminalAttach(deps([row()], fakes));
+            for (let i = 0; i < MAX_ATTACHES; i += 1) await verbs.start({ address: 't4' });
+            await expect(verbs.start({ address: 't4' })).rejects.toThrow('too many attaches');
+
+            await vi.advanceTimersByTimeAsync(IDLE_MS + 1);
+            const { id } = await verbs.start({ address: 't4' });
+            expect(id).toBeTruthy();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });
