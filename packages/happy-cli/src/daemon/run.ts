@@ -343,9 +343,11 @@ export async function startDaemon(): Promise<void> {
     // rows outlive the core that produced them, so a mark — or a read — must
     // never be what brings a core back.
     const coreConnection = async () => {
-      if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
       const host = await getHerdrHost();
       if (!host) throw new Error('no herdr core on this machine');
+      // Probe last: hc connect starts a core when none listens, so the window
+      // between the check and the connect is kept as small as it can be.
+      if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
       return host.connection();
     };
 
@@ -368,9 +370,9 @@ export async function startDaemon(): Promise<void> {
     const attachOps = terminalAttach({
       rows: () => terminalRows,
       connect: async () => {
-        if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
         const core = await findCore();
         if (!core) throw new Error('no herdr core binary on this machine');
+        if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
         return connectCore({ bin: core.path });
       },
     });

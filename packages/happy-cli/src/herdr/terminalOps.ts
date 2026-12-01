@@ -37,6 +37,9 @@ export const MAX_READ_CHARS = 256 * 1024;
 /** What one send may carry. A person types a message, not a file. */
 export const MAX_SEND_CHARS = 64 * 1024;
 
+/** Keys one call may press. More is a client bug, and every one lands in the terminal. */
+export const MAX_KEYS = 16;
+
 /**
  * The keys the phone may press, in the core's own spelling. This is what a
  * permission dialog, an editor or a stopped agent needs; everything else is
@@ -72,7 +75,11 @@ export function terminalVerbs(deps: TerminalOpDeps): TerminalVerbs {
             const reply = record(await call('terminal.read', { terminal: row.address, lines }));
             const text = typeof reply.text === 'string' ? reply.text : '';
             if (text.length <= MAX_READ_CHARS) return { ...reply, text };
-            return { ...reply, text: text.slice(0, MAX_READ_CHARS), complete: false };
+            // Never cut between the halves of a surrogate pair: the phone
+            // would draw a replacement glyph where the cut landed.
+            const last = text.charCodeAt(MAX_READ_CHARS - 1);
+            const cut = last >= 0xd800 && last <= 0xdbff ? MAX_READ_CHARS - 1 : MAX_READ_CHARS;
+            return { ...reply, text: text.slice(0, cut), complete: false };
         },
 
         /** Text and Enter, as `hc send` does; refused while the agent is working unless forced. */
@@ -96,6 +103,7 @@ export function terminalVerbs(deps: TerminalOpDeps): TerminalVerbs {
             const request = record(params);
             const row = knownRow(deps, request.address);
             if (!Array.isArray(request.keys) || request.keys.length === 0) throw new Error('keys are required');
+            if (request.keys.length > MAX_KEYS) throw new Error(`at most ${MAX_KEYS} keys per call`);
             const keys = request.keys.map((key) => String(key));
             const refused = keys.find((key) => !(ALLOWED_KEYS as readonly string[]).includes(key));
             if (refused !== undefined) throw new Error(`key ${refused} is not allowed`);

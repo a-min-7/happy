@@ -6,15 +6,17 @@
  * the stream becomes a session: `start` opens `terminal.attach` (observe) on a
  * connection of its own, `poll` returns the bytes after a cursor (waiting up to
  * a second for more), and `stop` closes that connection, which detaches.
- * Credit is granted back for exactly what a poll delivered, so a phone that
- * stops polling stops the core from sending instead of filling memory here.
+ * Credit is granted back for exactly what a poll delivered, once per chunk, so
+ * a phone that stops polling stops the core from sending instead of filling
+ * memory here, and a retried poll cannot credit the same bytes twice.
  *
- * The buffer is capped. Past it the session closes and says so; the phone
- * starts a new attach rather than silently missing bytes.
+ * The buffer is capped. Past it the session closes and says so on the poll
+ * that collects the tail; a session closes on its own after a minute without
+ * a poll, and either way the slot it held is freed.
  */
 import { randomUUID } from 'crypto';
 import type { CoreSession } from './connect';
-import { FrameKind } from './frames';
+import { FrameKind, type Frame } from './frames';
 import type { TerminalRow } from './terminals';
 
 export interface AttachDeps {
@@ -44,7 +46,7 @@ export const MAX_BUFFERED_BYTES = 2 * 1024 * 1024;
 /** How long a poll waits for new bytes before answering empty-handed. */
 export const POLL_WAIT_MS = 1000;
 
-/** An attach nothing polls for this long is closed. */
+/** An attach nothing polls for this long is closed and its slot freed. */
 export const IDLE_MS = 60_000;
 
 interface Chunk extends AttachChunk {
@@ -59,6 +61,8 @@ interface Attach {
     chunks: Chunk[];
     bytes: number;
     next: number;
+    /** The first seq not yet credited back to the core. */
+    credited: number;
     waiters: Set<() => void>;
     closed: boolean;
     timer: NodeJS.Timeout | null;
@@ -74,9 +78,19 @@ function whole(value: unknown, fallback: number): number {
 
 export function terminalAttach(deps: AttachDeps): AttachVerbs {
     const attaches = new Map<string, Attach>();
+    /** Slots reserved by starts still waiting for their connection. */
+    let pending = 0;
 
-    const close = (attach: Attach): void => {
-        if (attach.closed) return;
+    /**
+     * Ends an attach. `purge` frees its slot now (idle, stop); otherwise the
+     * buffered tail is kept for the poll that will report `closed`, and a
+     * timer frees the slot if that poll never comes.
+     */
+    const close = (attach: Attach, purge: boolean): void => {
+        if (attach.closed) {
+            if (purge) attaches.delete(attach.id);
+            return;
+        }
         attach.closed = true;
         if (attach.timer) {
             clearTimeout(attach.timer);
@@ -85,15 +99,28 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
         attach.core.close();
         for (const wake of attach.waiters) wake();
         attach.waiters.clear();
-    };
-
-    const touch = (attach: Attach): void => {
-        if (attach.timer) clearTimeout(attach.timer);
-        attach.timer = setTimeout(() => close(attach), IDLE_MS);
+        if (purge) {
+            attaches.delete(attach.id);
+            attach.chunks = [];
+            attach.bytes = 0;
+            return;
+        }
+        attach.timer = setTimeout(() => {
+            attaches.delete(attach.id);
+            attach.chunks = [];
+            attach.bytes = 0;
+        }, IDLE_MS);
         attach.timer.unref?.();
     };
 
-    const pending = (attach: Attach, cursor: number): Chunk[] =>
+    const touch = (attach: Attach): void => {
+        if (attach.closed) return;
+        if (attach.timer) clearTimeout(attach.timer);
+        attach.timer = setTimeout(() => close(attach, true), IDLE_MS);
+        attach.timer.unref?.();
+    };
+
+    const pendingFrom = (attach: Attach, cursor: number): Chunk[] =>
         attach.chunks.filter((chunk) => chunk.seq >= cursor);
 
     return {
@@ -103,51 +130,76 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
             const address = typeof request.address === 'string' ? request.address : '';
             const row = address.length > 0 ? deps.rows().find((candidate) => candidate.address === address) : undefined;
             if (!row) throw new Error(`unknown terminal ${address.length > 0 ? address : '(none)'}`);
-            if (attaches.size >= MAX_ATTACHES) throw new Error('too many attaches; stop one first');
+            if (attaches.size + pending >= MAX_ATTACHES) throw new Error('too many attaches; stop one first');
 
-            const core = await deps.connect();
-            let answered: Record<string, unknown>;
+            // Reserve the slot before the first await, so two starts cannot
+            // both pass the check.
+            pending += 1;
             try {
-                answered = record(await core.call('terminal.attach', {
-                    terminal: row.address,
-                    observe: true,
-                    cols: whole(request.cols, 80),
-                    rows: whole(request.rows, 24),
-                }));
-            } catch (error) {
-                core.close();
-                throw error;
-            }
-            const channel = typeof answered.channel === 'number' ? answered.channel : null;
-            if (channel === null) {
-                core.close();
-                throw new Error('terminal.attach returned no channel');
-            }
+                const core = await deps.connect();
 
-            const attach: Attach = {
-                id: randomUUID(),
-                address: row.address,
-                core,
-                channel,
-                chunks: [],
-                bytes: 0,
-                next: 0,
-                waiters: new Set(),
-                closed: false,
-                timer: null,
-            };
-            core.onFrame((frame) => {
-                if (attach.closed || frame.channel !== attach.channel || frame.kind !== FrameKind.data) return;
-                attach.chunks.push({ seq: attach.next, data: frame.payload.toString('base64'), bytes: frame.payload.length });
-                attach.next += 1;
-                attach.bytes += frame.payload.length;
-                if (attach.bytes > MAX_BUFFERED_BYTES) close(attach);
-                for (const wake of attach.waiters) wake();
-                attach.waiters.clear();
-            });
-            attaches.set(attach.id, attach);
-            touch(attach);
-            return { id: attach.id };
+                // Frames can arrive in the same read as the reply, before this
+                // function resumes; hold them until the channel is known.
+                const early: Frame[] = [];
+                let collecting = true;
+                core.onFrame((frame) => {
+                    if (collecting) early.push(frame);
+                });
+
+                let answered: Record<string, unknown>;
+                try {
+                    answered = record(await core.call('terminal.attach', {
+                        terminal: row.address,
+                        observe: true,
+                        cols: whole(request.cols, 80),
+                        rows: whole(request.rows, 24),
+                    }));
+                } catch (error) {
+                    core.close();
+                    throw error;
+                }
+                const channel = typeof answered.channel === 'number' ? answered.channel : null;
+                if (channel === null) {
+                    core.close();
+                    throw new Error('terminal.attach returned no channel');
+                }
+
+                const attach: Attach = {
+                    id: randomUUID(),
+                    address: row.address,
+                    core,
+                    channel,
+                    chunks: [],
+                    bytes: 0,
+                    next: 0,
+                    credited: 0,
+                    waiters: new Set(),
+                    closed: false,
+                    timer: null,
+                };
+                const deliver = (frame: Frame): void => {
+                    if (attach.closed || frame.channel !== attach.channel || frame.kind !== FrameKind.data) return;
+                    attach.chunks.push({
+                        seq: attach.next,
+                        data: frame.payload.toString('base64'),
+                        bytes: frame.payload.length,
+                    });
+                    attach.next += 1;
+                    attach.bytes += frame.payload.length;
+                    if (attach.bytes > MAX_BUFFERED_BYTES) close(attach, false);
+                    for (const wake of attach.waiters) wake();
+                    attach.waiters.clear();
+                };
+                core.onFrame(deliver);
+                collecting = false;
+                for (const frame of early) deliver(frame);
+
+                attaches.set(attach.id, attach);
+                touch(attach);
+                return { id: attach.id };
+            } finally {
+                pending -= 1;
+            }
         },
 
         /** Bytes after `cursor`, waiting up to a second; `closed` ends the attach. */
@@ -160,7 +212,7 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
 
             // A caller never asks for what it already has again.
             const cursor = whole(request.cursor, 0);
-            attach.chunks = pending(attach, cursor);
+            attach.chunks = pendingFrom(attach, cursor);
             attach.bytes = attach.chunks.reduce((sum, chunk) => sum + chunk.bytes, 0);
 
             if (attach.chunks.length === 0 && !attach.closed) {
@@ -173,23 +225,33 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
                     const timer = setTimeout(wake, POLL_WAIT_MS);
                     attach.waiters.add(wake);
                 });
-                attach.chunks = pending(attach, cursor);
+                attach.chunks = pendingFrom(attach, cursor);
             }
 
             const chunks = attach.chunks.map(({ seq, data }) => ({ seq, data }));
             const next = chunks.length > 0 ? chunks[chunks.length - 1].seq + 1 : cursor;
-            const granted = attach.chunks
-                .filter((chunk) => chunk.seq < next)
-                .reduce((sum, chunk) => sum + chunk.bytes, 0);
-            if (granted > 0 && !attach.closed) {
-                // Credit what the phone now holds, so the core keeps sending.
-                const payload = Buffer.allocUnsafe(4);
-                payload.writeUInt32LE(Math.min(granted, 0xffffffff), 0);
-                attach.core.sendFrame(attach.channel, FrameKind.credit, payload);
+            if (!attach.closed && next > attach.credited) {
+                // Credit each chunk once: a retried poll re-serves the bytes
+                // but must not hand the core the same window twice.
+                const granted = attach.chunks
+                    .filter((chunk) => chunk.seq >= attach.credited && chunk.seq < next)
+                    .reduce((sum, chunk) => sum + chunk.bytes, 0);
+                if (granted > 0) {
+                    const payload = Buffer.allocUnsafe(4);
+                    payload.writeUInt32LE(Math.min(granted, 0xffffffff), 0);
+                    attach.core.sendFrame(attach.channel, FrameKind.credit, payload);
+                }
+                attach.credited = next;
             }
 
             const closed = attach.closed;
-            if (closed) attaches.delete(attach.id);
+            if (closed) {
+                attaches.delete(attach.id);
+                if (attach.timer) {
+                    clearTimeout(attach.timer);
+                    attach.timer = null;
+                }
+            }
             return { chunks, next, closed };
         },
 
@@ -199,8 +261,7 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
             const id = typeof request.id === 'string' ? request.id : '';
             const attach = attaches.get(id);
             if (!attach) return { stopped: false };
-            close(attach);
-            attaches.delete(attach.id);
+            close(attach, true);
             return { stopped: true };
         },
     };

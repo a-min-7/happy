@@ -382,16 +382,16 @@ export class ApiMachineClient {
         // The phone's read tier: the screen, typing and keys, one core verb
         // each. Nothing here can start, keep or re-run a terminal.
         if (terminalOps) {
-            this.rpcHandlerManager.registerHandler('terminal-read', (params: any) => terminalOps.read(params));
-            this.rpcHandlerManager.registerHandler('terminal-send', (params: any) => terminalOps.send(params));
-            this.rpcHandlerManager.registerHandler('terminal-keys', (params: any) => terminalOps.keys(params));
+            this.rpcHandlerManager.registerHandler('terminal-read', (params: unknown) => terminalOps.read(params));
+            this.rpcHandlerManager.registerHandler('terminal-send', (params: unknown) => terminalOps.send(params));
+            this.rpcHandlerManager.registerHandler('terminal-keys', (params: unknown) => terminalOps.keys(params));
         }
 
         // A polled attach: start, poll after a cursor, stop.
         if (attachOps) {
-            this.rpcHandlerManager.registerHandler('terminal-attach-start', (params: any) => attachOps.start(params));
-            this.rpcHandlerManager.registerHandler('terminal-attach-poll', (params: any) => attachOps.poll(params));
-            this.rpcHandlerManager.registerHandler('terminal-attach-stop', (params: any) => attachOps.stop(params));
+            this.rpcHandlerManager.registerHandler('terminal-attach-start', (params: unknown) => attachOps.start(params));
+            this.rpcHandlerManager.registerHandler('terminal-attach-poll', (params: unknown) => attachOps.poll(params));
+            this.rpcHandlerManager.registerHandler('terminal-attach-stop', (params: unknown) => attachOps.stop(params));
         }
 
         // Register stop daemon handler
