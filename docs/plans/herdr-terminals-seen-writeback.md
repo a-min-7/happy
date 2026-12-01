@@ -57,6 +57,14 @@ Reply `{ "applied": 2 }` is informational; the phone must not depend on it. A ba
 daemon's 50-row cap is truncated, and a row the daemon does not know is skipped rather than failing
 the call.
 
+Addresses are whatever the core names them. A federated terminal is `kodaira/t2`, and the whole
+string is the key — the per-address queue, the visit's written map and the label call — so a mark for
+`kodaira/t2` never addresses a local `t2` (measured: `hc ls` on Emmy lists `kodaira/t2` next to
+`t4`). A core refuses a label to a core that dialed in — only send, get, read and wait may cross
+that way (`crates/herdr-core/src/remote.rs`, `CALLS_BACK`) — so such a row never clears, and the
+refusal is dropped like any other failure. Terminals on a machine the daemon's own core dialled are
+labelable.
+
 ## 4. The daemon's side
 
 Handler in `run.ts`, passed through the `MachineRpcHandlers` seam:

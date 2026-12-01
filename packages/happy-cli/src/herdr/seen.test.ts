@@ -129,3 +129,21 @@ describe('seenMarker', () => {
         await expect(mark({ rows: [{ address: 't4', turn: 101 }] })).resolves.toEqual({ applied: 0 });
     });
 });
+
+describe('federated addresses', () => {
+    it('keeps a machine-qualified address whole, as the core names it', async () => {
+        const calls: Array<{ method: string; params: unknown }> = [];
+        const mark = seenMarker(deps([row({ address: 'kodaira/t2', turn: 6, seenTurn: undefined })], calls));
+
+        await expect(mark({ rows: [{ address: 'kodaira/t2', turn: 6 }] })).resolves.toEqual({ applied: 1 });
+        expect(calls[0].params).toEqual({ terminal: 'kodaira/t2', labels: { 'herdr.seen': '6' } });
+    });
+
+    it('does not let a local t4 answer for a remote one', async () => {
+        const calls: Array<{ method: string; params: unknown }> = [];
+        const mark = seenMarker(deps([row({ address: 't4' })], calls));
+
+        await expect(mark({ rows: [{ address: 'kodaira/t4', turn: 101 }] })).resolves.toEqual({ applied: 0 });
+        expect(calls).toEqual([]);
+    });
+});
