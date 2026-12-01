@@ -183,6 +183,29 @@ export function coreStatePresent(
     return state !== null && existsSync(join(state, 'core.json')) && existsSync(join(state, 'core.lock'));
 }
 
+/** herdr-core's own config file, whose `socket` override this build does not read. */
+export function coreConfigPath(
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+): string {
+    return join(env.XDG_CONFIG_HOME || join(home, '.config'), 'herdr-core', 'config.toml');
+}
+
+/**
+ * Why "no listener" may not mean "no core": state on disk means the socket
+ * rule has moved, and a config file may set a socket this build does not
+ * read. Empty when neither is true — an idle host with nothing configured.
+ */
+export function coreAbsenceHint(
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+): string {
+    const reasons: string[] = [];
+    if (coreStatePresent(env, home)) reasons.push('its state is on disk');
+    if (existsSync(coreConfigPath(env, home))) reasons.push('herdr-core/config.toml exists (a socket set there is not read)');
+    return reasons.length === 0 ? '' : ` (${reasons.join('; ')})`;
+}
+
 /**
  * Whether a core is already listening — and never whether it could be
  * started. `hc server status` is not this question: it starts a core when
