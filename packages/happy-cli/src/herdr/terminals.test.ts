@@ -73,6 +73,14 @@ describe('terminalRow', () => {
         expect(built).not.toHaveProperty('seenTurn');
     });
 
+    it('carries the grid size when the core reports one', () => {
+        const sized = terminalRow({ address: 't4', cols: 200, rows: 120 });
+        expect(sized).toMatchObject({ cols: 200, rows: 120 });
+        const unsized = terminalRow({ address: 't4' });
+        expect(unsized).not.toHaveProperty('cols');
+        expect(unsized).not.toHaveProperty('rows');
+    });
+
     it('rejects a record with no address', () => {
         expect(terminalRow({ cwd: '/p' })).toBeNull();
     });

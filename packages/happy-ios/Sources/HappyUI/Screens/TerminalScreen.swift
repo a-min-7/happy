@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import HappyCore
 import HappyLayout
+import HappyTerminalEngine
 import UIKit
 
 /// A terminal that is not a chat: its screen, read from the daemon, and the
@@ -48,6 +49,17 @@ final class TerminalViewController: UIViewController {
     /// The reader is following the foot of the screen, as last read.
     private var pinnedToBottom = true
     private var readTimer: Timer?
+    /// The live stream, when the machine could be attached: the engine parses
+    /// the core's bytes and the read tier is no longer used.
+    private var engine: TerminalEngine?
+    private var liveTask: Task<Void, Never>?
+    /// An attach is being opened: a second start must wait for this one.
+    private var liveStarting = false
+    /// Which live stream is current: a stopped one must not clear its
+    /// successor's task when it finishes.
+    private var liveGeneration = 0
+    private var renderScheduled = false
+    private var lastRender = Date.distantPast
 
     private static let keyFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .medium)
 
@@ -258,6 +270,7 @@ final class TerminalViewController: UIViewController {
         following = true
         feed.start { session.machineDetails.snapshots(machineId: machineId) }
         read()
+        startLive()
     }
 
     private func stopFollowing() {
@@ -268,6 +281,12 @@ final class TerminalViewController: UIViewController {
         feed.stop()
         readTimer?.invalidate()
         readTimer = nil
+        // The driver closes its source when cancelled, which detaches and
+        // frees the daemon's slot; a fresh attach paints again on return.
+        liveGeneration += 1
+        liveTask?.cancel()
+        liveTask = nil
+        engine = nil
     }
 
     @objc private func appResignedActive() {
@@ -295,7 +314,7 @@ final class TerminalViewController: UIViewController {
     // MARK: Reading
 
     private func read() {
-        guard following else { return }
+        guard following, liveTask == nil else { return }
         if reading {
             readAgain = true
             return
@@ -314,11 +333,15 @@ final class TerminalViewController: UIViewController {
             do {
                 let read = try await actions.readTerminal(machineId: machineId, address: address)
                 self.reading = false
+                // A read that lands after the live stream began is the older
+                // picture: the engine's screen wins.
+                guard self.liveTask == nil else { return }
                 self.readTurn = stampTurn
                 self.readWord = stampWord
                 self.show(read.text)
             } catch {
                 self.reading = false
+                guard self.liveTask == nil else { return }
                 // A failure is content a person can read, not an alert that
                 // interrupts one: the text view says what ails it.
                 let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.readFailed
@@ -385,6 +408,87 @@ final class TerminalViewController: UIViewController {
         }
         timer.tolerance = 0.1
         readTimer = timer
+    }
+
+    // MARK: Live
+
+    /// Follows the core's byte stream: one attach on a connection of the
+    /// daemon's own, parsed by libghostty-vt. A machine that cannot attach
+    /// keeps the read tier.
+    private func startLive() {
+        guard liveTask == nil, !liveStarting, following else { return }
+        liveStarting = true
+        let cols = row?.cols ?? 200
+        let rows = row?.rows ?? 60
+        guard let engine = try? TerminalEngine(cols: cols, rows: rows) else { return }
+        self.engine = engine
+        liveGeneration += 1
+        let generation = liveGeneration
+        let actions = session.detailActions
+        let machineId = machineId
+        let address = address
+        Task { @MainActor [weak self] in
+            do {
+                let id = try await actions.attachTerminal(machineId: machineId, address: address, cols: cols, rows: rows)
+                guard let self else {
+                    await actions.stopTerminalAttach(machineId: machineId, id: id)
+                    return
+                }
+                self.liveStarting = false
+                guard self.following else {
+                    await actions.stopTerminalAttach(machineId: machineId, id: id)
+                    return
+                }
+                let source = MachineTerminalAttachSource(actions: actions, machineId: machineId, id: id)
+                self.configureForLive(cols: cols)
+                self.liveTask = Task { @MainActor [weak self] in
+                    do {
+                        try await TerminalAttachDriver(engine: engine, source: source, onUpdate: { [weak self] in
+                            await MainActor.run { self?.renderLive() }
+                        }).run()
+                    } catch {
+                        // The stream ended or the app left: a read paints the
+                        // last screen again on return.
+                    }
+                    guard let self, self.liveGeneration == generation else { return }
+                    self.liveTask = nil
+                }
+            } catch {
+                // No attach (older daemon, core gone): stay on the read tier.
+                self?.liveStarting = false
+            }
+        }
+    }
+
+    private func renderLive() {
+        guard let engine else { return }
+        let wait = 0.08 - Date().timeIntervalSince(lastRender)
+        guard wait <= 0 else {
+            drawLive(engine)
+            return
+        }
+        // Too soon: coalesce, so the freshest screen is the one drawn and
+        // the last update of a burst is never dropped.
+        guard !renderScheduled else { return }
+        renderScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, let engine = self.engine else { return }
+            self.renderScheduled = false
+            self.drawLive(engine)
+        }
+    }
+
+    private func drawLive(_ engine: TerminalEngine) {
+        lastRender = Date()
+        if let text = try? engine.plainText() { show(text) }
+    }
+
+    /// A terminal wider than the phone pans sideways: the text lays out at
+    /// the core's own width instead of wrapping into something it never was.
+    private func configureForLive(cols: Int) {
+        textView.textContainer.widthTracksTextView = false
+        textView.textContainer.size = CGSize(width: CGFloat(cols) * 8, height: .greatestFiniteMagnitude)
+        textView.alwaysBounceHorizontal = true
     }
 
     // MARK: Acting

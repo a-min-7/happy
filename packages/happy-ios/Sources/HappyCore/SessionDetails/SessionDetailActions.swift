@@ -188,6 +188,23 @@ public struct SessionDetailActions: Sendable {
         catch { throw Failure(opsError(error)) }
     }
 
+    /// Opens a polled attach to a terminal; the id its polls use.
+    public func attachTerminal(machineId: String, address: String, cols: Int, rows: Int) async throws -> String {
+        do { return try await machines.machineTerminalAttachStart(machineId: machineId, address: address, cols: cols, rows: rows) }
+        catch { throw Failure(opsError(error)) }
+    }
+
+    /// The bytes after `cursor`, and whether the stream has ended.
+    public func pollTerminalAttach(machineId: String, id: String, cursor: Int) async throws -> MachineAttachPoll {
+        do { return try await machines.machineTerminalAttachPoll(machineId: machineId, id: id, cursor: cursor) }
+        catch { throw Failure(opsError(error)) }
+    }
+
+    /// Ends an attach (the core stream and the daemon's slot with it).
+    public func stopTerminalAttach(machineId: String, id: String) async {
+        try? await machines.machineTerminalAttachStop(machineId: machineId, id: id)
+    }
+
     /// Presses keys from the daemon's whitelist.
     public func pressTerminalKeys(machineId: String, address: String, keys: [String]) async throws -> MachineTerminalKeys {
         do { return try await machines.machineTerminalKeys(machineId: machineId, address: address, keys: keys) }

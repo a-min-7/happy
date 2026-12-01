@@ -18,10 +18,13 @@ public protocol TerminalAttachSource: Sendable {
 public final class TerminalAttachDriver: Sendable {
     public let engine: TerminalEngine
     private let source: any TerminalAttachSource
+    /// Called after bytes were written, so a screen knows to redraw.
+    private let onUpdate: (@Sendable () async -> Void)?
 
-    public init(engine: TerminalEngine, source: any TerminalAttachSource) {
+    public init(engine: TerminalEngine, source: any TerminalAttachSource, onUpdate: (@Sendable () async -> Void)? = nil) {
         self.engine = engine
         self.source = source
+        self.onUpdate = onUpdate
     }
 
     /// Follows the stream to its end. Throws what the source throws; the
@@ -32,6 +35,7 @@ public final class TerminalAttachDriver: Sendable {
             while !Task.isCancelled {
                 let batch = try await source.poll(cursor: cursor)
                 for chunk in batch.chunks { engine.write([UInt8](chunk)) }
+                if !batch.chunks.isEmpty { await onUpdate?() }
                 cursor = batch.next
                 if batch.closed { break }
             }

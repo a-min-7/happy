@@ -157,6 +157,8 @@ export function createDaemonControlServer({
               seenTurn: z.number().optional(),
               launcher: z.string().optional(),
               model: z.string().optional(),
+              cols: z.number().optional(),
+              rows: z.number().optional(),
               since: z.number()
             }))
           })
