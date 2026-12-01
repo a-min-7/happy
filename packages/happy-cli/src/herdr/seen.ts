@@ -93,6 +93,9 @@ export function seenMarker(deps: SeenDeps): (params: unknown) => Promise<{ appli
             written.set(address, clamped);
             return true;
         } catch (error) {
+            // A `denied` is a deterministic answer on the same connection,
+            // not a transport failure: drop it, and never treat it as a
+            // reason to reconnect.
             logger.debug(`[SEEN] Writing herdr.seen=${clamped} on ${address} failed:`, error);
             return false;
         }

@@ -60,10 +60,17 @@ the call.
 Addresses are whatever the core names them. A federated terminal is `kodaira/t2`, and the whole
 string is the key — the per-address queue, the visit's written map and the label call — so a mark for
 `kodaira/t2` never addresses a local `t2` (measured: `hc ls` on Emmy lists `kodaira/t2` next to
-`t4`). A core refuses a label to a core that dialed in — only send, get, read and wait may cross
-that way (`crates/herdr-core/src/remote.rs`, `CALLS_BACK`) — so such a row never clears, and the
-refusal is dropped like any other failure. Terminals on a machine the daemon's own core dialled are
-labelable.
+`t4`).
+
+The write lands across hosts. `named()` tests machines before peers
+(`crates/herdr-core/src/remote.rs`), and both cores list each other as machines, so the address
+resolves to `To::Machine`: the call is forwarded with the terminal localized, and the labels event
+comes back qualified (`mirror_event` → `localize_in`). The stricter `CALLS_BACK` / `from_machine`
+rules — a dialled-in core may only send, get, read and wait, and only on terminals it started
+here — apply to a prefix that resolves to a peer and is not in `machines`, and no host in this fleet
+is that today (Emmy's `hc machine ls` lists `kodaira`, connected). A `denied`, if one ever arrives,
+is a deterministic answer on the same connection: the marker drops it like any other failure and
+never treats it as a reason to reconnect.
 
 ## 4. The daemon's side
 
