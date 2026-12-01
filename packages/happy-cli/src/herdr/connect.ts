@@ -73,6 +73,11 @@ export interface CoreSession {
     call(method: string, params?: unknown, timeoutMs?: number): Promise<unknown>;
     /** Frames on channels other than RPC, in arrival order. */
     onFrame(handler: (frame: Frame) => void): void;
+    /**
+     * One raw frame on a channel other than RPC. Attach streams need it in
+     * both directions: keys and credit to the core, bytes from it.
+     */
+    sendFrame(channel: number, kind: number, payload: Buffer): void;
     close(): void;
 }
 
@@ -190,6 +195,10 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
                 call,
                 onFrame(handler) {
                     frameHandlers.push(handler);
+                },
+                sendFrame(channel, kind, payload) {
+                    if (closed) return;
+                    core.stdin.write(encodeFrame(channel, kind, payload));
                 },
                 close() {
                     detach();

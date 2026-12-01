@@ -10,6 +10,7 @@ import { configuration } from '@/configuration';
 import { MachineMetadata, DaemonState, Machine, Update, UpdateMachineBody } from './types';
 import { registerCommonHandlers, SpawnSessionOptions, SpawnSessionResult } from '../modules/common/registerCommonHandlers';
 import type { TerminalVerbs } from '@/herdr/terminalOps';
+import type { AttachVerbs } from '@/herdr/attach';
 import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { backoff } from '@/utils/time';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
@@ -136,6 +137,11 @@ type MachineRpcHandlers = {
      * keys. Each is one core verb behind the same address and core guards.
      */
     terminalOps?: TerminalVerbs;
+    /**
+     * Polled attach sessions: the terminal's byte stream, buffered on the
+     * daemon because the relay's machine RPC has no stream of its own.
+     */
+    attachOps?: AttachVerbs;
 }
 
 function requireNonEmptyString(value: unknown, name: string): string {
@@ -190,7 +196,8 @@ export class ApiMachineClient {
         stopSession,
         requestShutdown,
         markTerminalsSeen,
-        terminalOps
+        terminalOps,
+        attachOps
     }: MachineRpcHandlers) {
         this.resumeSessionHandler = resumeSession ?? null;
 
@@ -378,6 +385,13 @@ export class ApiMachineClient {
             this.rpcHandlerManager.registerHandler('terminal-read', (params: any) => terminalOps.read(params));
             this.rpcHandlerManager.registerHandler('terminal-send', (params: any) => terminalOps.send(params));
             this.rpcHandlerManager.registerHandler('terminal-keys', (params: any) => terminalOps.keys(params));
+        }
+
+        // A polled attach: start, poll after a cursor, stop.
+        if (attachOps) {
+            this.rpcHandlerManager.registerHandler('terminal-attach-start', (params: any) => attachOps.start(params));
+            this.rpcHandlerManager.registerHandler('terminal-attach-poll', (params: any) => attachOps.poll(params));
+            this.rpcHandlerManager.registerHandler('terminal-attach-stop', (params: any) => attachOps.stop(params));
         }
 
         // Register stop daemon handler

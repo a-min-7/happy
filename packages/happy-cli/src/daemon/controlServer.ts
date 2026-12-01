@@ -13,6 +13,7 @@ import { decodeBase64 } from '@/api/encryption';
 import { TrackedSession, SessionEncryptionData } from './types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import type { TerminalVerbs } from '@/herdr/terminalOps';
+import type { AttachVerbs } from '@/herdr/attach';
 
 export function createDaemonControlServer({
   getChildren,
@@ -20,6 +21,7 @@ export function createDaemonControlServer({
   getTerminals,
   markTerminalsSeen,
   terminalOps,
+  attachOps,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -35,6 +37,8 @@ export function createDaemonControlServer({
   markTerminalsSeen?: (params: unknown) => Promise<{ applied: number }>;
   /** The phone's read tier, for exercising it without a phone. */
   terminalOps?: TerminalVerbs;
+  /** The polled attach, for exercising it without a phone. */
+  attachOps?: AttachVerbs;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -180,6 +184,14 @@ export function createDaemonControlServer({
       }, async (request) => {
         if (!terminalOps) throw new Error('terminal verbs are not available');
         return terminalOps[verb](request.body);
+      });
+    }
+    for (const [path, verb] of [['/terminal-attach-start', 'start'], ['/terminal-attach-poll', 'poll'], ['/terminal-attach-stop', 'stop']] as const) {
+      typed.post(path, {
+        schema: { body: z.any() }
+      }, async (request) => {
+        if (!attachOps) throw new Error('the attach is not available');
+        return attachOps[verb](request.body);
       });
     }
 
