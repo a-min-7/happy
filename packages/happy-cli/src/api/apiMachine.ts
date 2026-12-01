@@ -9,6 +9,7 @@ import { logger } from '@/ui/logger';
 import { configuration } from '@/configuration';
 import { MachineMetadata, DaemonState, Machine, Update, UpdateMachineBody } from './types';
 import { registerCommonHandlers, SpawnSessionOptions, SpawnSessionResult } from '../modules/common/registerCommonHandlers';
+import type { TerminalVerbs } from '@/herdr/terminalOps';
 import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { backoff } from '@/utils/time';
 import { RpcHandlerManager } from './rpc/RpcHandlerManager';
@@ -130,6 +131,11 @@ type MachineRpcHandlers = {
      * a daemon that cannot reach a core simply has no rows to mark.
      */
     markTerminalsSeen?: (params: unknown) => Promise<{ applied: number }>;
+    /**
+     * The phone's read tier: a terminal's screen, typing into it, and single
+     * keys. Each is one core verb behind the same address and core guards.
+     */
+    terminalOps?: TerminalVerbs;
 }
 
 function requireNonEmptyString(value: unknown, name: string): string {
@@ -183,7 +189,8 @@ export class ApiMachineClient {
         resumeSession,
         stopSession,
         requestShutdown,
-        markTerminalsSeen
+        markTerminalsSeen,
+        terminalOps
     }: MachineRpcHandlers) {
         this.resumeSessionHandler = resumeSession ?? null;
 
@@ -363,6 +370,14 @@ export class ApiMachineClient {
         // type into, or kill anything.
         if (markTerminalsSeen) {
             this.rpcHandlerManager.registerHandler('terminal-seen', (params: any) => markTerminalsSeen(params));
+        }
+
+        // The phone's read tier: the screen, typing and keys, one core verb
+        // each. Nothing here can start, keep or re-run a terminal.
+        if (terminalOps) {
+            this.rpcHandlerManager.registerHandler('terminal-read', (params: any) => terminalOps.read(params));
+            this.rpcHandlerManager.registerHandler('terminal-send', (params: any) => terminalOps.send(params));
+            this.rpcHandlerManager.registerHandler('terminal-keys', (params: any) => terminalOps.keys(params));
         }
 
         // Register stop daemon handler

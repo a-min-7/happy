@@ -10,6 +10,7 @@ import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessi
 import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
 import { seenMarker } from '@/herdr/seen';
+import { terminalVerbs } from '@/herdr/terminalOps';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -336,19 +337,28 @@ export async function startDaemon(): Promise<void> {
       }
     };
 
+    // One guarded connection for everything the phone asks of a terminal. The
+    // rows outlive the core that produced them, so a mark — or a read — must
+    // never be what brings a core back.
+    const coreConnection = async () => {
+      if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
+      const host = await getHerdrHost();
+      if (!host) throw new Error('no herdr core on this machine');
+      return host.connection();
+    };
+
     // The phone marking terminals as looked at. It is the same marker the
     // control server exposes, so a local call and a relayed one take the same
     // path; the rows it may label are the ones the watch publishes.
     const markTerminalsSeen = seenMarker({
       rows: () => terminalRows,
-      connection: async () => {
-        // The rows outlive the core that produced them; a mark must not be
-        // what brings a core back.
-        if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
-        const host = await getHerdrHost();
-        if (!host) throw new Error('no herdr core on this machine');
-        return host.connection();
-      },
+      connection: coreConnection,
+    });
+
+    // The phone's read tier: the screen, typing and keys, one core verb each.
+    const terminalOps = terminalVerbs({
+      rows: () => terminalRows,
+      connection: coreConnection,
     });
 
     // Helper functions
@@ -1252,6 +1262,7 @@ export async function startDaemon(): Promise<void> {
       getLostSessions: () => lostSessions,
       getTerminals: () => terminalRows,
       markTerminalsSeen,
+      terminalOps,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('happy-cli'),
@@ -1326,7 +1337,8 @@ export async function startDaemon(): Promise<void> {
       resumeSession,
       stopSession,
       requestShutdown: () => requestShutdown('happy-app'),
-      markTerminalsSeen
+      markTerminalsSeen,
+      terminalOps
     });
 
     // Connect to server
