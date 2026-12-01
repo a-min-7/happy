@@ -125,6 +125,7 @@ let package = Package(
             name: "HappyUI",
             dependencies: [
                 "HappyCore", "HappyAnalytics", "HappyCrypto", "HappyWire", "HappyStore", "HappyLayout", "HappyIcons",
+                .target(name: "HappyTerminalEngine", condition: .when(platforms: [.iOS])),
                 .product(name: "ElevenLabs", package: "elevenlabs-swift-sdk", condition: .when(platforms: [.iOS])),
                 .product(name: "UltraView", package: "ultraview", condition: .when(platforms: [.iOS])),
                 .product(name: "Lottie", package: "lottie-spm", condition: .when(platforms: [.iOS])),

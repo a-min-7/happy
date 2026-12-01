@@ -37,6 +37,9 @@ export interface TerminalRow {
     model?: string;
     /** When the state last changed, ms since the epoch. */
     since: number;
+    /** The core's grid, when its record reports one: what a viewer parses at. */
+    cols?: number;
+    rows?: number;
 }
 
 /** More than this many live terminals is a machine running scripts, not a person's work. */
@@ -95,6 +98,10 @@ export function terminalRow(record: unknown, now: number = Date.now()): Terminal
     if (launcher) row.launcher = launcher;
     const model = text(labels.model);
     if (model) row.model = model;
+    const cols = terminal.cols;
+    const rows = terminal.rows;
+    if (typeof cols === 'number' && cols > 0) row.cols = cols;
+    if (typeof rows === 'number' && rows > 0) row.rows = rows;
     return row;
 }
 

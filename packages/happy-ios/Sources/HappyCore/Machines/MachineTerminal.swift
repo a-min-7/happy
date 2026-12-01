@@ -30,6 +30,9 @@ public struct MachineTerminal: Equatable, Sendable {
     /// When the state last changed, ms since the epoch; 0 when the daemon did
     /// not say.
     public var since: Int64
+    /// The core's grid, when its record reports one: what a viewer parses at.
+    public var cols: Int?
+    public var rows: Int?
 
     public init(
         address: String,
@@ -41,7 +44,9 @@ public struct MachineTerminal: Equatable, Sendable {
         seenTurn: Int? = nil,
         launcher: String? = nil,
         model: String? = nil,
-        since: Int64 = 0
+        since: Int64 = 0,
+        cols: Int? = nil,
+        rows: Int? = nil
     ) {
         self.address = address
         self.cwd = cwd
@@ -53,6 +58,8 @@ public struct MachineTerminal: Equatable, Sendable {
         self.launcher = launcher
         self.model = model
         self.since = since
+        self.cols = cols
+        self.rows = rows
     }
 
     /// `labels.md`: blocked or error is a terminal that needs a person.
@@ -137,7 +144,9 @@ public struct MachineTerminal: Equatable, Sendable {
                 seenTurn: whole(value["seenTurn"]?.numberValue).map { Int($0) },
                 launcher: value["launcher"]?.stringValue,
                 model: value["model"]?.stringValue,
-                since: whole(value["since"]?.numberValue) ?? 0
+                since: whole(value["since"]?.numberValue) ?? 0,
+                cols: whole(value["cols"]?.numberValue).map { Int($0) },
+                rows: whole(value["rows"]?.numberValue).map { Int($0) }
             )
         }
     }

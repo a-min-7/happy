@@ -109,6 +109,16 @@ final class MachineTerminalTests: XCTestCase {
         XCTAssertEqual(bare.subtitle, "t4")
     }
 
+    func testTheRowCarriesTheGridSizeWhenTheDaemonPublishesIt() {
+        let rows = MachineTerminal.rows(from: .object(["terminals": .array([
+            .object(["address": .string("t4"), "cols": .number(200), "rows": .number(120)]),
+            .object(["address": .string("t5")]),
+        ])]))
+        XCTAssertEqual(rows.first?.cols, 200)
+        XCTAssertEqual(rows.first?.rows, 120)
+        XCTAssertNil(rows.last?.cols, "an older daemon sends no size")
+    }
+
     func testTheAddressTellsTwoTerminalsInOneFolderApart() {
         // Two agents in the same checkout: the title and the program are the
         // same, and until the address was shown the rows were identical.
