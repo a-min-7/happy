@@ -21,6 +21,20 @@ final class MachineViewController: UIViewController {
     private var deleting = false
     private var notFound: DetailMessageView?
 
+    /// A row counts as looked at after it has stayed on screen this long
+    /// without a scroll (`docs/plans/herdr-terminals-seen-writeback.md` §5):
+    /// the smallest dwell that separates reading from scrolling past, so a
+    /// peek marks nothing. The number is a starting point, not a measurement.
+    private static let dwell: TimeInterval = 2
+
+    /// The terminals as drawn now, so a mark can ask whether a row is on
+    /// screen — the group alone cannot say where its rows ended up.
+    private var terminalRows: [(row: ItemRowView, terminal: MachineTerminal)] = []
+    /// What this visit has already asked the daemon to mark, per address.
+    /// Cleared when the screen goes: "you left" is not "you looked".
+    private var written: [String: Int] = [:]
+    private var dwellTimer: Timer?
+
     init(context: AppContext, session: AccountSession, machineId: String) {
         self.context = context
         self.session = session
@@ -46,6 +60,21 @@ final class MachineViewController: UIViewController {
         followsTextSize()
         // Screens pushed from here go back with the chevron alone.
         minimalBackButton()
+        // A dwell that runs while the phone is locked or the screen is behind
+        // another view controller would mark rows nobody is looking at.
+        // Selector observers: UIKit removes them when the screen goes.
+        list.delegate = self
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(appResignedActive), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    @objc private func appResignedActive() {
+        stopDwelling()
+    }
+
+    @objc private func appBecameActive() {
+        scheduleDwell()
     }
 
     /// The machine and its recent sessions, read only while this screen is
@@ -71,12 +100,24 @@ final class MachineViewController: UIViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         feed.stop()
+        stopDwelling()
+        // The next visit looks again; an address must never be treated as
+        // seen because a previous visit wrote it.
+        written.removeAll()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        scheduleDwell()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         list.frame = view.bounds
         notFound?.frame = view.bounds
+        // The rows have frames only after this pass; the dwell starts once
+        // there is something on screen to read.
+        scheduleDwell()
     }
 
     private var machine: MachineRecord? {
@@ -120,6 +161,9 @@ final class MachineViewController: UIViewController {
         // Title colours go on last: rows re-apply their own when they change.
         danger.tint()
         tintDaemonTitle?()
+        // A new turn arrived while the screen was open: it starts a fresh
+        // dwell, so reading the new state marks it too.
+        scheduleDwell()
     }
 
     private var tintDaemonTitle: (() -> Void)?
@@ -199,21 +243,101 @@ final class MachineViewController: UIViewController {
     /// not a session. The row is a fact, not a door — tapping does nothing,
     /// because a row that opens an empty chat would be the worse lie.
     private func terminalsGroup(_ terminals: [MachineTerminal]) -> ItemGroupView {
-        ItemGroupView(title: Strings.MachineDetail.terminals, rows: terminals.map { terminal in
+        var drawn: [(row: ItemRowView, terminal: MachineTerminal)] = []
+        let group = ItemGroupView(title: Strings.MachineDetail.terminals, rows: terminals.map { terminal in
             let row = ItemRowView(
                 title: terminal.displayTitle,
                 subtitle: terminal.subtitle
             )
             row.showsChevron = false
-            // Blue is "done", orange is "needs a person" (blocked or error) —
-            // the same two dots the session rows use, and nothing for working
-            // or idle so a busy machine is not a wall of alarms.
-            if terminal.needsAttention || terminal.isDone {
-                let tint = terminal.needsAttention ? Palette.sessionBlockedDot : Palette.sessionReadyDot
-                row.trailingView = DetailTrailingIcon(.ionicons("ellipse"), size: 10, tint: tint)
-            }
+            applyDot(terminal, to: row)
+            drawn.append((row, terminal))
             return row
         })
+        terminalRows = drawn
+        return group
+    }
+
+    // MARK: Looking
+
+    /// Blue is "done", orange is "needs a person" (blocked or error) — the
+    /// same two dots the session rows use, and nothing for working or idle so
+    /// a busy machine is not a wall of alarms. This visit's own writes count,
+    /// so the dot clears at the moment the person looked.
+    private func applyDot(_ terminal: MachineTerminal, to row: ItemRowView) {
+        guard terminal.needsAttention || terminal.isDone(seenAlso: written[terminal.address]) else {
+            row.trailingView = nil
+            return
+        }
+        let tint = terminal.needsAttention ? Palette.sessionBlockedDot : Palette.sessionReadyDot
+        row.trailingView = DetailTrailingIcon(.ionicons("ellipse"), size: 10, tint: tint)
+    }
+
+    private func stopDwelling() {
+        dwellTimer?.invalidate()
+        dwellTimer = nil
+    }
+
+    /// Starts the dwell when a terminal that could be raised is on screen.
+    private func scheduleDwell() {
+        stopDwelling()
+        guard UIApplication.shared.applicationState == .active,
+              viewIfLoaded?.window != nil,
+              // A drag or its deceleration is the person moving past rows, and
+              // a model update must not start a clock under one.
+              !list.isTracking, !list.isDragging, !list.isDecelerating,
+              // Whether the row is actually visible is decided when the timer
+              // fires; here it is enough that something could be raised, so a
+              // model update while the person reads still starts the clock.
+              terminalRows.contains(where: { $0.terminal.seenMark(after: written[$0.terminal.address]) != nil })
+        else { return }
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.dwell, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dwellTimer = nil
+                self?.dwellElapsed()
+            }
+        }
+        timer.tolerance = 0.2
+        dwellTimer = timer
+    }
+
+    private func dwellElapsed() {
+        // Visibility is asked again now: the person may have scrolled away
+        // while the timer ran, and only a row still on screen counts.
+        send(visibleMarks())
+    }
+
+    /// The rows drawn inside the list, each with the mark it could raise.
+    private func visibleMarks() -> [TerminalSeen] {
+        let bounds = list.bounds
+        guard !bounds.isEmpty else { return [] }
+        return terminalRows.compactMap { entry in
+            guard !entry.row.isHidden else { return nil }
+            let frame = entry.row.convert(entry.row.bounds, to: list)
+            guard frame.height > 0, bounds.intersects(frame) else { return nil }
+            return entry.terminal.seenMark(after: written[entry.terminal.address])
+        }
+    }
+
+    /// Tells the daemon what the person has read, then draws those rows as
+    /// seen at once; the label comes back through the model a round trip
+    /// later and changes nothing the person can see.
+    private func send(_ marks: [TerminalSeen]) {
+        guard !marks.isEmpty else { return }
+        for mark in marks { written[mark.address] = mark.turn }
+        for entry in terminalRows { applyDot(entry.terminal, to: entry.row) }
+        let actions = session.detailActions
+        let id = machineId
+        Task { @MainActor [weak self] in
+            let applied = await actions.markTerminalsSeen(machineId: id, rows: marks)
+            // nil is "never reached the daemon": the dots come back, and the
+            // next time the rows are looked at they are sent again.
+            guard let self, applied == nil else { return }
+            for mark in marks where self.written[mark.address] == mark.turn {
+                self.written.removeValue(forKey: mark.address)
+            }
+            for entry in self.terminalRows { self.applyDot(entry.terminal, to: entry.row) }
+        }
     }
 
     private func sessionsGroup(_ sessions: [MachineDetailsModel.RecentSession]) -> ItemGroupView {        ItemGroupView(title: Strings.MachineDetail.sessions, rows: sessions.map { recent in
@@ -334,6 +458,27 @@ final class MachineViewController: UIViewController {
                 Alerts.show(Strings.Common.error, result.message.flatMap { $0.isEmpty ? nil : $0 } ?? S.deleteFailed, on: self)
             }
         }
+    }
+}
+
+// MARK: - Scrolling
+
+extension MachineViewController: UIScrollViewDelegate {
+    /// A drag is the person moving past rows, not reading them.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        stopDwelling()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { scheduleDwell() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        scheduleDwell()
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        scheduleDwell()
     }
 }
 #endif

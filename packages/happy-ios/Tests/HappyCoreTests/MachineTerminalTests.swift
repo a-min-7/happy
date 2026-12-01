@@ -127,4 +127,24 @@ final class MachineTerminalTests: XCTestCase {
         let many = (0..<(MachineTerminal.maxRows + 10)).map { MachineTerminal(address: "t\($0)", since: Int64($0)) }
         XCTAssertEqual(MachineTerminal.ordered(many).count, MachineTerminal.maxRows)
     }
+
+    func testAMarkIsOnlySentWhenItWouldRaise() {
+        XCTAssertNil(MachineTerminal(address: "t4", turn: 9, seenTurn: 9).seenMark())
+        XCTAssertEqual(
+            MachineTerminal(address: "t4", turn: 10, seenTurn: 9).seenMark(),
+            TerminalSeen(address: "t4", turn: 10)
+        )
+        // A terminal nobody has labelled yet joins in.
+        XCTAssertEqual(MachineTerminal(address: "t4", turn: 3).seenMark(), TerminalSeen(address: "t4", turn: 3))
+        // This visit's own write counts before the daemon echoes it back.
+        XCTAssertNil(MachineTerminal(address: "t4", turn: 10, seenTurn: 9).seenMark(after: 10))
+    }
+
+    func testALookedAtRowClearsBeforeTheDaemonEchoesIt() {
+        let row = MachineTerminal(address: "t4", turn: 10, seenTurn: 9)
+        XCTAssertTrue(row.isDone)
+        XCTAssertFalse(row.isDone(seenAlso: 10), "the dot clears where the person looked")
+        XCTAssertTrue(row.isDone(seenAlso: 9), "an older write cannot clear a newer turn")
+        XCTAssertFalse(MachineTerminal(address: "t4", word: "working", turn: 10, seenTurn: 9).isDone(seenAlso: 10))
+    }
 }

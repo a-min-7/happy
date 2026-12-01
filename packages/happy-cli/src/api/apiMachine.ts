@@ -125,6 +125,11 @@ type MachineRpcHandlers = {
     resumeSession?: (sessionId: string, options?: ResumeSessionOptions) => Promise<SpawnSessionResult>;
     stopSession: (sessionId: string) => boolean;
     requestShutdown: () => void;
+    /**
+     * The phone marking terminals as looked at. Optional like `resumeSession`:
+     * a daemon that cannot reach a core simply has no rows to mark.
+     */
+    markTerminalsSeen?: (params: unknown) => Promise<{ applied: number }>;
 }
 
 function requireNonEmptyString(value: unknown, name: string): string {
@@ -177,7 +182,8 @@ export class ApiMachineClient {
         spawnSession,
         resumeSession,
         stopSession,
-        requestShutdown
+        requestShutdown,
+        markTerminalsSeen
     }: MachineRpcHandlers) {
         this.resumeSessionHandler = resumeSession ?? null;
 
@@ -351,6 +357,13 @@ export class ApiMachineClient {
                 throw error;
             }
         });
+
+        // The phone marking a terminal as looked at writes one shared label
+        // (`herdr.seen`) on the daemon's core connection. It cannot start,
+        // type into, or kill anything.
+        if (markTerminalsSeen) {
+            this.rpcHandlerManager.registerHandler('terminal-seen', (params: any) => markTerminalsSeen(params));
+        }
 
         // Register stop daemon handler
         this.rpcHandlerManager.registerHandler('stop-daemon', () => {

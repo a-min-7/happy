@@ -17,6 +17,7 @@ export function createDaemonControlServer({
   getChildren,
   getLostSessions,
   getTerminals,
+  markTerminalsSeen,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -28,6 +29,8 @@ export function createDaemonControlServer({
   getLostSessions?: () => Array<{ sessionId: string; terminal: string; reason: string; at: number }>;
   /** The core's terminals as last published; absent when no core was reached. */
   getTerminals?: () => Array<{ address: string; cwd: string; name?: string; agent?: string; word?: string; turn: number; seenTurn?: number; launcher?: string; model?: string; since: number }>;
+  /** The same `terminal-seen` the phone's RPC reaches, for exercising it without a phone. */
+  markTerminalsSeen?: (params: unknown) => Promise<{ applied: number }>;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -148,6 +151,22 @@ export function createDaemonControlServer({
         }
       }
     }, async () => ({ terminals: getTerminals?.() ?? [] }));
+
+    // Mark terminals as looked at. The body is passed through unvalidated on
+    // purpose: the marker drops a malformed row exactly as it does when the
+    // same call arrives over the relay, so this route proves that path rather
+    // than a second, stricter one.
+    typed.post('/terminal-seen', {
+      schema: {
+        body: z.any(),
+        response: {
+          200: z.object({ applied: z.number() })
+        }
+      }
+    }, async (request) => {
+      if (!markTerminalsSeen) return { applied: 0 };
+      return markTerminalsSeen(request.body);
+    });
 
     // Stop specific session
     typed.post('/stop-session', {

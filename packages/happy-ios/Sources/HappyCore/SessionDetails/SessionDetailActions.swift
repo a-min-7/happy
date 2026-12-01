@@ -168,6 +168,12 @@ public struct SessionDetailActions: Sendable {
         return result.message
     }
 
+    /// Tells the machine which terminals are on screen. Returns how many the
+    /// daemon wrote, or nil when it could not be reached.
+    public func markTerminalsSeen(machineId: String, rows: [TerminalSeen]) async -> Int? {
+        await machines.machineMarkTerminalsSeen(machineId: machineId, rows: rows)
+    }
+
     /// Writes a new display name, or none when `displayName` is empty.
     /// A failure refreshes machines and is rethrown.
     public func renameMachine(_ machine: MachineRecord, displayName: String) async throws {

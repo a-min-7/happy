@@ -66,10 +66,25 @@ public struct MachineTerminal: Equatable, Sendable {
     /// only otherwise — a working terminal is working, whoever looked at its
     /// last turn. With no seen turn nobody is known to have looked, so it is
     /// not done either.
-    public var isDone: Bool {
+    public var isDone: Bool { isDone(seenAlso: nil) }
+
+    /// The same rule, with this visit's own writes counted. A row written in
+    /// this visit draws as seen before the daemon echoes the label back, so
+    /// the blue dot clears where the person looked rather than a round trip
+    /// later. `written` is the turn this visit asked for, not a guess: the
+    /// daemon already clamped it.
+    public func isDone(seenAlso written: Int?) -> Bool {
         guard !isWorking, !needsAttention else { return false }
-        guard let seenTurn else { return false }
-        return turn > seenTurn
+        let highest = max(seenTurn ?? -1, written ?? -1)
+        guard highest >= 0 else { return false }
+        return turn > highest
+    }
+
+    /// The mark to send when a person has looked at this row, or nil when the
+    /// daemon already knows: only a turn above what was seen raises anything.
+    public func seenMark(after written: Int? = nil) -> TerminalSeen? {
+        let highest = max(seenTurn ?? -1, written ?? -1)
+        return turn > highest ? TerminalSeen(address: address, turn: turn) : nil
     }
 
     /// A row's title when the terminal has no name of its own. Never empty:

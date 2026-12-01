@@ -9,6 +9,7 @@ import { findCore } from '@/herdr/core';
 import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessionHost';
 import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
+import { seenMarker } from '@/herdr/seen';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -322,6 +323,18 @@ export async function startDaemon(): Promise<void> {
         logger.debug('[DAEMON RUN] Terminal watch not started:', error);
       }
     };
+
+    // The phone marking terminals as looked at. It is the same marker the
+    // control server exposes, so a local call and a relayed one take the same
+    // path; the rows it may label are the ones the watch publishes.
+    const markTerminalsSeen = seenMarker({
+      rows: () => terminalRows,
+      connection: async () => {
+        const host = await getHerdrHost();
+        if (!host) throw new Error('no herdr core on this machine');
+        return host.connection();
+      },
+    });
 
     // Helper functions
     const getCurrentChildren = () => Array.from(pidToTrackedSession.values());
@@ -1223,6 +1236,7 @@ export async function startDaemon(): Promise<void> {
       getChildren: getCurrentChildren,
       getLostSessions: () => lostSessions,
       getTerminals: () => terminalRows,
+      markTerminalsSeen,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('happy-cli'),
@@ -1296,7 +1310,8 @@ export async function startDaemon(): Promise<void> {
       spawnSession,
       resumeSession,
       stopSession,
-      requestShutdown: () => requestShutdown('happy-app')
+      requestShutdown: () => requestShutdown('happy-app'),
+      markTerminalsSeen
     });
 
     // Connect to server
