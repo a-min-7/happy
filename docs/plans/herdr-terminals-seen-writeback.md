@@ -25,6 +25,14 @@ The phone has no core connection. Its Happy socket reaches the relay; the daemon
 `packages/happy-cli/src/herdr/terminals.ts:188`). "I looked" is therefore an instruction to the
 daemon, which writes the label — the same division of labour the machine state already uses.
 
+**The watch never starts a core.** `hc connect` starts one when none is running, and so does
+`hc server status` (measured 2026-12-01, `hc 0.1.22`) — a core is the operator's decision
+(`launchctl kickstart` or `hc server start`), not a side effect of a Happy daemon. So the daemon
+probes the core's socket first, using herdr-core's own path rule (`coreIsRunning` in
+`packages/happy-cli/src/herdr/core.ts`), and attaches only when something is already listening.
+With no core there are no rows; and because the rows outlive the core that produced them, a mark
+checks the same thing before it connects — a write-back can never be what brings a core back.
+
 ## 3. Transport
 
 A machine-scoped RPC, `machine:<id>:terminal-seen`, on the machinery `stop-daemon` already uses:
