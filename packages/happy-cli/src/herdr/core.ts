@@ -113,6 +113,23 @@ export async function findCore(options: Partial<CoreSearch> = {}): Promise<Found
     return null;
 }
 
+/** The session name herdr-core would use, or null when it would refuse it. */
+function sessionName(env: NodeJS.ProcessEnv): string | null {
+    const session = (env.HC_SESSION ?? '').trim() || 'default';
+    if (session === '.' || session === '..' || /[\u0000-\u001f/\\:*?"<>|]/.test(session)) return null;
+    return session;
+}
+
+/** Where one session's state lives: `$XDG_STATE_HOME` (or the data dir), then `herdr-core/<session>`. */
+export function coreStateDir(
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+): string | null {
+    const session = sessionName(env);
+    if (!session) return null;
+    return join(env.XDG_STATE_HOME || join(home, '.local', 'state'), 'herdr-core', session);
+}
+
 /**
  * Where herdr-core keeps the socket for the session this process would reach.
  *
@@ -121,6 +138,12 @@ export async function findCore(options: Partial<CoreSearch> = {}): Promise<Found
  * overrides the path entirely; otherwise the socket sits in the runtime dir
  * when there is one, else beside the state (`$XDG_STATE_HOME` or
  * `~/.local/state/herdr-core/<session>/<session>.sock`).
+ *
+ * The runtime dir mirrors herdr-core exactly: `XDG_RUNTIME_DIR` is used
+ * whenever it is set, while `/run/user/<uid>` only counts when it exists.
+ * Testing existence for `XDG_RUNTIME_DIR` would look in the state dir on a
+ * host whose runtime dir is late or a symlink, and switch the watch off there
+ * with no error.
  *
  * Null where it cannot be computed — a Windows named pipe, or a session name
  * herdr-core itself would refuse. A `socket` set in herdr-core's
@@ -134,14 +157,30 @@ export function coreSocketPath(
     isDirectory: (path: string) => boolean = existsSync,
 ): string | null {
     if (platform === 'win32') return null;
-    const session = (env.HC_SESSION ?? '').trim() || 'default';
-    if (session === '.' || session === '..' || /[\u0000-\u001f/\\:*?"<>|]/.test(session)) return null;
+    const session = sessionName(env);
+    if (!session) return null;
     if (env.HC_SOCKET) return env.HC_SOCKET;
-    const state = join(env.XDG_STATE_HOME || join(home, '.local', 'state'), 'herdr-core', session);
+    const state = coreStateDir(env, home);
+    if (!state) return null;
     const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
-    const runtime = env.XDG_RUNTIME_DIR || `/run/user/${uid}`;
-    const run = isDirectory(runtime) ? join(runtime, 'herdr-core') : state;
+    const runtime = env.XDG_RUNTIME_DIR
+        ? env.XDG_RUNTIME_DIR
+        : isDirectory(`/run/user/${uid}`) ? `/run/user/${uid}` : null;
+    const run = runtime ? join(runtime, 'herdr-core') : state;
     return join(run, `${session}.sock`);
+}
+
+/**
+ * Whether the state a running core would have written is on disk. An idle
+ * host has neither; state without a listener means the socket path rule has
+ * moved, which is worth a debug line rather than a silently absent list.
+ */
+export function coreStatePresent(
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+): boolean {
+    const state = coreStateDir(env, home);
+    return state !== null && existsSync(join(state, 'core.json')) && existsSync(join(state, 'core.lock'));
 }
 
 /**

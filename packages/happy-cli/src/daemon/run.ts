@@ -5,7 +5,7 @@ import axios from 'axios';
 
 import { ApiClient } from '@/api/api';
 import { TrackedSession, SessionEncryptionData } from './types';
-import { coreIsRunning, findCore } from '@/herdr/core';
+import { coreIsRunning, coreStatePresent, findCore } from '@/herdr/core';
 import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessionHost';
 import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
@@ -296,7 +296,9 @@ export async function startDaemon(): Promise<void> {
         // never a side effect of a Happy daemon. So the watch attaches to a
         // core that is already up and otherwise does nothing.
         if (!(await coreIsRunning())) {
-          logger.debug('[DAEMON RUN] No core is running; the terminal watch never starts one');
+          // State with no listener is not an idle host: it is the socket rule
+          // having moved, which would otherwise read as "no terminals here".
+          logger.debug(`[DAEMON RUN] No core is running; the terminal watch never starts one${coreStatePresent() ? ' (its state is on disk: the socket path may have moved)' : ''}`);
           return;
         }
         const session = await host.connection();
