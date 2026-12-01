@@ -60,7 +60,9 @@ Handler in `run.ts`, passed through the `MachineRpcHandlers` seam:
 3. **Clamp: `turn = min(turn, row.turn)`.** A phone that claims "I saw turn 999" must not swallow
    the next 900 turns as seen. The highest turn the daemon has observed is the highest that can
    honestly be seen. This is the only guard that matters against a hostile or stale client.
-4. **Raise only.** Skip when `row.seenTurn !== undefined && clamped <= row.seenTurn`.
+4. **Raise only.** Skip when `row.seenTurn !== undefined && clamped <= row.seenTurn`, and equally when
+   `clamped` is at or below the highest turn this daemon has already written for that address: the row's
+   label has not come back yet, and a stale retry must not undo a write still in flight.
 5. **Serialise per address** with an in-flight map, so two quick visits cannot interleave; the core
    is the final arbiter and last writer wins.
 6. **Write** `terminal.label { terminal: address, labels: { "herdr.seen": String(clamped) } }` on
