@@ -32,6 +32,7 @@ export const GENERATION = 1;
 export const USES = [
     'terminal.run',
     'terminal.list',
+    'terminal.get',
     'terminal.kill',
     'terminal.label',
     'terminal.read',
@@ -81,6 +82,12 @@ export interface CoreSession {
      * both directions: keys and credit to the core, bytes from it.
      */
     sendFrame(channel: number, kind: number, payload: Buffer): void;
+    /**
+     * Called once when the connection is gone: this client closed it, or the
+     * child ended, failed, or refused a write. A stream that only watches
+     * frames (an attach) has no pending call to learn it from otherwise.
+     */
+    onClose(handler: () => void): void;
     close(): void;
 }
 
@@ -109,9 +116,18 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
 
     const frames = new FrameReader();
     const frameHandlers: ((frame: Frame) => void)[] = [];
+    const closeHandlers: (() => void)[] = [];
     const replies = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
     let nextId = 1;
     let closed = false;
+    let notified = false;
+
+    const notifyClosed = (): void => {
+        if (notified) return;
+        notified = true;
+        for (const handler of closeHandlers) handler();
+        closeHandlers.length = 0;
+    };
 
     const failAll = (error: Error): void => {
         closed = true;
@@ -120,6 +136,7 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
             reply.reject(error);
         }
         replies.clear();
+        notifyClosed();
     };
 
     const onFrame = (frame: Frame): void => {
@@ -202,6 +219,10 @@ export function connectCore(options: ConnectOptions): Promise<CoreSession> {
                 sendFrame(channel, kind, payload) {
                     if (closed) return;
                     core.stdin.write(encodeFrame(channel, kind, payload));
+                },
+                onClose(handler) {
+                    if (closed || notified) handler();
+                    else closeHandlers.push(handler);
                 },
                 close() {
                     detach();

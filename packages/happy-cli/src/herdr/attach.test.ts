@@ -30,12 +30,15 @@ interface FakeCore {
     frames: Array<{ channel: number; kind: number; payload: Buffer }>;
     closed: boolean;
     emit(channel: number, kind: number, text: string): void;
+    /** The child goes away: no more frames, and every close handler runs. */
+    lose(): void;
 }
 
 function core(reply: unknown = { channel: CHANNEL, observe: true }, onCall?: (fake: FakeCore) => void): FakeCore {
     const calls: Array<{ method: string; params: unknown }> = [];
     const frames: Array<{ channel: number; kind: number; payload: Buffer }> = [];
     const handlers: Array<(frame: Frame) => void> = [];
+    const closeHandlers: Array<() => void> = [];
     const fake: FakeCore = {
         calls,
         frames,
@@ -53,12 +56,24 @@ function core(reply: unknown = { channel: CHANNEL, observe: true }, onCall?: (fa
             sendFrame: (channel, kind, payload) => {
                 frames.push({ channel, kind, payload });
             },
+            onClose: (handler) => {
+                if (fake.closed) handler();
+                else closeHandlers.push(handler);
+            },
             close: () => {
+                if (fake.closed) return;
                 fake.closed = true;
+                for (const handler of closeHandlers) handler();
+                closeHandlers.length = 0;
             },
         },
         emit: (channel, kind, text) => {
             for (const handler of handlers) handler({ channel, kind, payload: Buffer.from(text, 'utf8') });
+        },
+        lose: () => {
+            fake.closed = true;
+            for (const handler of closeHandlers) handler();
+            closeHandlers.length = 0;
         },
     };
     return fake;
@@ -237,5 +252,50 @@ describe('the review findings', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('serves the tail and closes when the core ends the stream', async () => {
+        const fake = core();
+        const verbs = terminalAttach(deps([row()], [fake]));
+        const { id } = await verbs.start({ address: 't4' });
+
+        // The core delivers the last screen, then CLOSE with its reason.
+        fake.emit(CHANNEL, FrameKind.data, 'bye');
+        fake.emit(CHANNEL, FrameKind.close, 'program ended');
+        const answer = await verbs.poll({ id, cursor: 0 });
+
+        expect(answer.chunks.map((chunk) => chunk.data)).toEqual([Buffer.from('bye').toString('base64')]);
+        expect(answer.closed).toBe(true);
+        expect(fake.closed).toBe(true);
+        await expect(verbs.poll({ id, cursor: 0 })).rejects.toThrow('unknown attach');
+    });
+
+    it('closes the attach when the core connection is lost', async () => {
+        const fake = core();
+        const verbs = terminalAttach(deps([row()], [fake]));
+        const { id } = await verbs.start({ address: 't4' });
+
+        const waiting = verbs.poll({ id, cursor: 0 });
+        fake.lose();
+        const answer = await waiting;
+
+        expect(answer.closed).toBe(true);
+        await expect(verbs.poll({ id, cursor: 0 })).rejects.toThrow('unknown attach');
+    });
+
+    it('replays the buffer for a cursor past the next chunk, never over-crediting', async () => {
+        const fake = core();
+        const verbs = terminalAttach(deps([row()], [fake]));
+        const { id } = await verbs.start({ address: 't4' });
+
+        fake.emit(CHANNEL, FrameKind.data, '12345');
+        const answer = await verbs.poll({ id, cursor: 99 });
+
+        // A stale cursor gets the paint, not an empty screen with the
+        // buffer pruned under it.
+        expect(answer.chunks.map((chunk) => chunk.data)).toEqual([Buffer.from('12345').toString('base64')]);
+        const credits = fake.frames.filter((frame) => frame.kind === FrameKind.credit);
+        expect(credits).toHaveLength(1);
+        expect(credits[0].payload.readUInt32LE(0)).toBe(5);
     });
 });
