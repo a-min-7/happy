@@ -310,6 +310,21 @@ final class OpsRPCTests: XCTestCase {
         XCTAssertNil(applied)
     }
 
+    /// `bash` answers a failed command with `{success: false, stdout,
+    /// stderr, exitCode, error}` — a normal result, not the daemon's sealed
+    /// refusal. Its exit code is how the caller tells "not a git repository"
+    /// from "never reached the machine", so nothing may swallow it.
+    func testAFailedCommandKeepsItsOutputAndExitCode() async throws {
+        answer(.object([
+            "success": .bool(false), "stdout": .string(""), "stderr": .string("fatal: not a git repository"),
+            "exitCode": .number(128), "error": .string("Command failed: git rev-parse --git-dir"),
+        ]), machine: true)
+        let result = try await machines.machineBash(machineId: "m", command: "git rev-parse --git-dir", cwd: "/tmp")
+        XCTAssertFalse(result.success)
+        XCTAssertEqual(result.exitCode, 128)
+        XCTAssertEqual(result.stderr, "fatal: not a git repository")
+    }
+
     func testTerminalVerbsCarryTheDaemonsOwnParams() async throws {
         answer(.object(["text": .string("$ ls"), "complete": .bool(true), "how": .string("screen")]), machine: true)
         let read = try await machines.machineTerminalRead(machineId: "m", address: "t4", lines: 40)
