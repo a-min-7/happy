@@ -240,16 +240,20 @@ final class MachineViewController: UIViewController {
     }
 
     /// The core's terminals: what is running on this machine right now that is
-    /// not a session. The row is a fact, not a door — tapping does nothing,
-    /// because a row that opens an empty chat would be the worse lie.
+    /// not a session. The row opens the terminal's own screen — its text, the
+    /// line a person types and the keys a prompt asks for — never a chat.
     private func terminalsGroup(_ terminals: [MachineTerminal]) -> ItemGroupView {
         var drawn: [(row: ItemRowView, terminal: MachineTerminal)] = []
         let group = ItemGroupView(title: Strings.MachineDetail.terminals, rows: terminals.map { terminal in
             let row = ItemRowView(
                 title: terminal.displayTitle,
                 subtitle: terminal.subtitle
-            )
-            row.showsChevron = false
+            ) { [weak self] in
+                guard let self else { return }
+                push(.terminal(machineId: machineId, address: terminal.address), context: context)
+            }
+            // The chevron shows only while nothing else trails the row; a
+            // done or blocked dot replaces it, as it does on a session row.
             applyDot(terminal, to: row)
             drawn.append((row, terminal))
             return row
