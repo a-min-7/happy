@@ -195,7 +195,22 @@ export const DaemonStateSchema = z.object({
     launcher: z.string().optional(),
     model: z.string().optional(),
     since: z.number()
-  })).optional()
+  })).optional(),
+  /**
+   * The models this machine can be asked for, from its CCR gateway's
+   * catalogue. Per machine, because each host runs its own gateway; a client
+   * that does not read it falls back to its own list. Listed as the gateway
+   * lists them — a model whose backend is down stays listed, and the spawn's
+   * error is what says so.
+   */
+  models: z.array(z.object({
+    id: z.string(),
+    provider: z.string()
+  })).optional(),
+  /** What a new session starts on when the person picks nothing. */
+  defaultModel: z.string().optional(),
+  /** When `models` was last read, ms since the epoch. */
+  modelsFetchedAt: z.number().optional()
 })
 
 export type DaemonState = z.infer<typeof DaemonStateSchema>

@@ -27,6 +27,7 @@ import type { PersistedSession } from '@/persistence';
 
 import { cleanupDaemonState, isDaemonRunningCurrentlyInstalledHappyVersion, stopDaemon } from './controlClient';
 import { startDaemonControlServer } from './controlServer';
+import { ccrCatalogue } from '@/ccr/models';
 import { statSync } from 'fs';
 import { join } from 'path';
 import { projectPath } from '@/projectPath';
@@ -1277,6 +1278,7 @@ export async function startDaemon(): Promise<void> {
       getChildren: getCurrentChildren,
       getLostSessions: () => lostSessions,
       getTerminals: () => terminalRows,
+      modelsCatalog: () => ccrCatalogue(),
       markTerminalsSeen,
       terminalOps,
       attachOps,
@@ -1308,6 +1310,27 @@ export async function startDaemon(): Promise<void> {
     // or missing core must not delay startup, and the watch repairs itself by
     // re-listing once it is connected.
     void startTerminalWatch();
+
+    // The models this machine can be asked for, published once the machine
+    // is connected; the app's model picker reads them from here. A gateway
+    // that cannot be asked changes nothing — the last list stands.
+    const publishModels = async (): Promise<void> => {
+      const catalogue = await ccrCatalogue();
+      if (!catalogue) return;
+      try {
+        const publishing = apiMachine.updateDaemonState?.((state: DaemonState | null) => ({
+          ...state,
+          status: state?.status ?? 'running',
+          models: catalogue.models,
+          defaultModel: catalogue.defaultModel,
+          modelsFetchedAt: catalogue.fetchedAt
+        }));
+        await Promise.resolve(publishing);
+      } catch (error) {
+        logger.debug('[DAEMON RUN] Publishing models failed:', error);
+      }
+    };
+    void publishModels().catch((error) => logger.debug('[DAEMON RUN] Publishing models failed:', error));
 
     // Capture the bundled CLI's mtime at startup so the heartbeat can detect
     // when npm replaces `dist/index.mjs` on disk (= the user ran `npm i -g happy`).
@@ -1356,7 +1379,8 @@ export async function startDaemon(): Promise<void> {
       requestShutdown: () => requestShutdown('happy-app'),
       markTerminalsSeen,
       terminalOps,
-      attachOps
+      attachOps,
+      modelsCatalog: () => ccrCatalogue()
     });
 
     // Connect to server
