@@ -33,6 +33,25 @@ function isBlockedRequest(id: string): boolean {
     return id === TERMINAL_BLOCKED_REQUEST || id.startsWith(`${TERMINAL_BLOCKED_REQUEST}:`);
 }
 
+/** An episode id nothing in the state has used: clocks repeat and go back. */
+function freeId(state: AgentStateWithRequests, now: number): string {
+    const taken = new Set([...Object.keys(state.requests ?? {}), ...Object.keys(state.completedRequests ?? {})]);
+    let millis = now;
+    while (taken.has(`${TERMINAL_BLOCKED_REQUEST}:${millis}`)) millis += 1;
+    return `${TERMINAL_BLOCKED_REQUEST}:${millis}`;
+}
+
+function request(now: number, terminal?: string): { tool: string; arguments: unknown; createdAt: number } {
+    return {
+        tool: 'terminal',
+        arguments: {
+            note: 'This session is waiting in its terminal. Answer there, or switch it to remote to answer from here.',
+            ...(terminal ? { terminal } : {}),
+        },
+        createdAt: now,
+    };
+}
+
 export function applyTerminalBlocked<State extends AgentStateWithRequests>(
     state: State,
     blocked: boolean,
@@ -55,19 +74,19 @@ export function applyTerminalBlocked<State extends AgentStateWithRequests>(
         const existing = requests[activeId];
         const arguments_ = (existing.arguments ?? {}) as Record<string, unknown>;
         if (!terminal || arguments_.terminal === terminal) return state;
-        // A request left over from a previous process may name a terminal
-        // that is not this one's; the phone must not open the wrong one.
-        requests[activeId] = { ...existing, arguments: { ...arguments_, terminal } };
-        return { ...state, requests };
+        // A request left over from a previous process names another
+        // terminal, and a client keys a request's row by its id: it would
+        // never revisit the address it already applied. A different
+        // terminal is a different episode — the old one ends, a new one
+        // begins with the address this process actually watches.
+        delete requests[activeId];
+        const completed = { ...(state.completedRequests ?? {}) };
+        completed[activeId] = { ...existing, status: 'canceled', completedAt: now };
+        const id = freeId({ ...state, requests, completedRequests: completed }, now);
+        requests[id] = request(now, terminal);
+        return { ...state, requests, completedRequests: completed };
     }
 
-    requests[`${TERMINAL_BLOCKED_REQUEST}:${now}`] = {
-        tool: 'terminal',
-        arguments: {
-            note: 'This session is waiting in its terminal. Answer there, or switch it to remote to answer from here.',
-            ...(terminal ? { terminal } : {}),
-        },
-        createdAt: now,
-    };
+    requests[freeId(state, now)] = request(now, terminal);
     return { ...state, requests };
 }
