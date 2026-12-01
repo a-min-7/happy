@@ -52,13 +52,20 @@ describe('applyTerminalBlocked', () => {
         expect(state.requests?.[`${TERMINAL_BLOCKED_REQUEST}:1000`]?.arguments).not.toHaveProperty('terminal');
     });
 
-    it('corrects an address left over from a previous terminal', () => {
+    it('starts a new episode when the terminal differs from a leftover request’s', () => {
+        // A client keys a request's row by its id and never revisits the
+        // address it applied, so the correction must be a new id.
         const stale = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
-        const id = blockedIds(stale)[0];
+        const oldId = blockedIds(stale)[0];
         const fixed = applyTerminalBlocked(stale, true, 2000, 't5');
-        expect(blockedIds(fixed)).toEqual([id]);
-        expect((fixed.requests?.[id]?.arguments as { terminal?: string })?.terminal).toBe('t5');
-        expect(fixed.requests?.[id]?.createdAt).toBe(1000);
+        expect(blockedIds(fixed)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:2000`]);
+        expect((fixed.requests?.[`${TERMINAL_BLOCKED_REQUEST}:2000`]?.arguments as { terminal?: string })?.terminal).toBe('t5');
+        expect(fixed.completedRequests?.[oldId]).toMatchObject({ status: 'canceled', completedAt: 2000 });
+    });
+
+    it('keeps the same request while the terminal does', () => {
+        const once = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        expect(applyTerminalBlocked(once, true, 2000, 't4')).toBe(once);
     });
 
     it('gives a second blocked prompt an id of its own', () => {
@@ -69,5 +76,17 @@ describe('applyTerminalBlocked', () => {
         // prompt invisible once the first was answered.
         expect(blockedIds(again)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:3000`]);
         expect(blockedIds(first)).toEqual([`${TERMINAL_BLOCKED_REQUEST}:1000`]);
+    });
+
+    it('never reuses an id, even in the same millisecond', () => {
+        // Queued terminal events can clear and re-block in one tick; a
+        // reused id would hide the new prompt behind the canceled entry.
+        const first = applyTerminalBlocked<AgentStateWithRequests>({}, true, 1000, 't4');
+        const cleared = applyTerminalBlocked(first, false, 1000);
+        const again = applyTerminalBlocked(cleared, true, 1000, 't4');
+        const [id] = blockedIds(again);
+        expect(id).not.toBe(`${TERMINAL_BLOCKED_REQUEST}:1000`);
+        expect(again.requests?.[id]?.createdAt).toBe(1000);
+        expect(cleared.completedRequests?.[`${TERMINAL_BLOCKED_REQUEST}:1000`]).toBeDefined();
     });
 });
