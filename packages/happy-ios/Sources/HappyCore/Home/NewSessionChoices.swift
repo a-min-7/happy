@@ -589,7 +589,12 @@ extension NewSessionLaunch {
         let picks = agentChanged
             ? ComposerPicks()
             : ComposerPicks(permissionMode: draft.permissionMode, modelMode: draft.modelMode, effortLevel: draft.effortLevel)
-        let modes = NewSessionChoices.modes(agent: agent, rig: rig, picks: picks, overrides: agentDefaultOverrides, cliVersion: cliVersion)
+        let modes = NewSessionChoices.modes(
+            agent: agent, rig: rig, picks: picks, overrides: agentDefaultOverrides, cliVersion: cliVersion,
+            // The same catalogue the screen showed, so pressing Start sends
+            // the model the chip says it will.
+            catalogue: ModelCatalogue.from(daemonState: machine.daemonState)
+        )
         let permission = modes.permission
         let model = modes.model
         let effort = modes.effort
