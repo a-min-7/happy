@@ -109,6 +109,21 @@ final class MachineTerminalTests: XCTestCase {
         XCTAssertEqual(bare.subtitle, "t4")
     }
 
+    func testTheAddressTellsTwoTerminalsInOneFolderApart() {
+        // Two agents in the same checkout: the title and the program are the
+        // same, and until the address was shown the rows were identical.
+        let first = MachineTerminal(address: "t4", cwd: "/Users/a/project", agent: "claude-code", launcher: "pa")
+        let second = MachineTerminal(address: "t5", cwd: "/Users/a/project", agent: "claude-code", launcher: "pa")
+        XCTAssertNotEqual(first.subtitle, second.subtitle)
+        XCTAssertTrue(first.subtitle.hasPrefix("t4 · "))
+        XCTAssertEqual(first.subtitle, "t4 · claude-code · pa")
+    }
+
+    func testAFederatedAddressStaysWhole() {
+        let row = MachineTerminal(address: "emmy/t4", cwd: "/Users/a/project")
+        XCTAssertEqual(row.subtitle, "emmy/t4 · /Users/a/project")
+    }
+
     func testAnImpossibleNumberIsDroppedRatherThanTrapped() {
         // Int(1e300) traps; a hostile or stale payload must cost a row's
         // number, never the screen.
