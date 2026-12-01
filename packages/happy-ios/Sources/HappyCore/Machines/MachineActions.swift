@@ -84,6 +84,33 @@ public struct MachineActions: Sendable {
         } catch { return nil }
     }
 
+    /// Reads a terminal's screen, plus `lines` of history above it.
+    ///
+    /// Throws the daemon's own refusal, which the screen shows: an unknown
+    /// address, or a core that could not be reached.
+    public func machineTerminalRead(machineId: String, address: String, lines: Int = 0) async throws -> MachineTerminalRead {
+        var params: [String: JSONValue] = ["address": .string(address)]
+        if lines > 0 { params["lines"] = .number(Double(lines)) }
+        return MachineTerminalRead.decode(try await call(machineId: machineId, method: "terminal-read", params: .object(params)))
+    }
+
+    /// Types text and presses Enter. The daemon refuses a working terminal
+    /// unless `force`, so queueing into a busy agent is the person's choice.
+    public func machineTerminalSend(machineId: String, address: String, text: String, force: Bool = false) async throws -> MachineTerminalSend {
+        var params: [String: JSONValue] = ["address": .string(address), "text": .string(text)]
+        if force { params["force"] = .bool(true) }
+        return MachineTerminalSend.decode(try await call(machineId: machineId, method: "terminal-send", params: .object(params)))
+    }
+
+    /// Presses whitelisted keys, never arbitrary input. The daemon checks the
+    /// whitelist; the screen only offers its buttons.
+    public func machineTerminalKeys(machineId: String, address: String, keys: [String]) async throws -> MachineTerminalKeys {
+        MachineTerminalKeys.decode(try await call(
+            machineId: machineId, method: "terminal-keys",
+            params: .object(["address": .string(address), "keys": .array(keys.map { .string($0) })])
+        ))
+    }
+
     /// Ports ops.ts machineDelete.
     public func machineDelete(machineId: String) async -> MachineOperationResult {
         do {

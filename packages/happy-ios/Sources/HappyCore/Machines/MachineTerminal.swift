@@ -105,15 +105,20 @@ public struct MachineTerminal: Equatable, Sendable {
         return last.isEmpty ? "/" : last
     }
 
-    /// What the row shows under its title: the program, then what launched it
-    /// and which model it routes to, or the folder when there is no program.
+    /// What the row shows under its title: the address first — the one thing
+    /// every row has, and the only thing that tells two terminals in the same
+    /// folder apart — then the program, what launched it and which model it
+    /// routes to. A federated terminal keeps its whole address (`emmy/t4`),
+    /// because the bare id would collide with a local one.
     public var subtitle: String {
-        var parts: [String] = []
+        var parts = [address]
         if let agent, !agent.isEmpty { parts.append(agent) }
         if let launcher, !launcher.isEmpty { parts.append(launcher) }
         if let model, !model.isEmpty { parts.append(model) }
-        if !parts.isEmpty { return parts.joined(separator: " · ") }
-        return cwd.isEmpty ? address : cwd
+        // Nothing beyond the address to say: the folder is more useful than
+        // the id alone, and the title may have been the terminal's own name.
+        if parts.count == 1, !cwd.isEmpty { parts.append(cwd) }
+        return parts.joined(separator: " · ")
     }
 
     /// Rows from a machine's daemon state. An absent, null or malformed value
