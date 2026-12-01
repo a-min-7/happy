@@ -43,6 +43,10 @@ final class TerminalViewController: UIViewController {
     private var appeared = false
     /// The feed is running and the app is in front: reads are wanted only then.
     private var following = false
+    /// A read landed before the text had a width: scroll once it does.
+    private var scrollToBottomWhenLaidOut = false
+    /// The reader is following the foot of the screen, as last read.
+    private var pinnedToBottom = true
     private var readTimer: Timer?
 
     private static let keyFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .medium)
@@ -140,6 +144,14 @@ final class TerminalViewController: UIViewController {
             width: layout.send.width,
             height: layout.send.height
         )
+        // A read that landed before this pass wrote text at width 0; now
+        // that the view has its width, its wrapping and foot are real.
+        if scrollToBottomWhenLaidOut, textView.bounds.width > 0 {
+            scrollToBottomWhenLaidOut = false
+            textView.layoutIfNeeded()
+            scrollToBottom()
+        }
+        settleAtBottom()
     }
 
     // MARK: Installing
@@ -154,6 +166,7 @@ final class TerminalViewController: UIViewController {
         textView.textColor = UIColor(Palette.text)
         textView.backgroundColor = .clear
         textView.accessibilityLabel = address
+        textView.delegate = self
         view.addSubview(textView)
     }
 
@@ -323,16 +336,37 @@ final class TerminalViewController: UIViewController {
     private func show(_ text: String) {
         let wasAtBottom = textView.text.isEmpty
             || textView.contentOffset.y >= textView.contentSize.height - textView.bounds.height - 24
+        pinnedToBottom = wasAtBottom
         let offset = textView.contentOffset
         textView.text = text
-        // `contentSize` is the new text's only once the view has laid it
-        // out; without this the first read scrolls against the old (empty)
-        // size and the follower stays at the top for ever.
-        textView.layoutIfNeeded()
-        if wasAtBottom {
-            scrollToBottom()
+        // A read can land before the text has its width: at width 0 the
+        // text wraps per character, `contentSize` is enormous, and scrolling
+        // to its foot leaves the view below the last line — a blank screen
+        // for ever. Waiting for a real width is not enough either: a text
+        // view can report the previous text's `contentSize` for a moment
+        // after the new one is set, so the foot is settled once more after
+        // the layout has run.
+        if textView.bounds.width > 0 {
+            textView.layoutIfNeeded()
+            if wasAtBottom {
+                scrollToBottom()
+            } else {
+                textView.contentOffset = offset
+            }
         } else {
-            textView.contentOffset = offset
+            scrollToBottomWhenLaidOut = wasAtBottom
+        }
+        settleAtBottom()
+    }
+
+    /// Puts a following reader at the foot once the text view has laid the
+    /// text out for real; a no-op for a reader who scrolled away.
+    private func settleAtBottom() {
+        guard pinnedToBottom else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pinnedToBottom, self.textView.bounds.width > 0 else { return }
+            self.textView.layoutIfNeeded()
+            self.scrollToBottom()
         }
     }
 
@@ -453,6 +487,15 @@ extension TerminalViewController: UITextFieldDelegate {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         sendTapped()
         return false
+    }
+}
+
+extension TerminalViewController: UITextViewDelegate {
+    /// A person who scrolls up is reading history: a later read leaves them
+    /// where they are until they come back to the foot.
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === textView else { return }
+        pinnedToBottom = textView.contentOffset.y >= textView.contentSize.height - textView.bounds.height - 24
     }
 }
 #endif
