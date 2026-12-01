@@ -1183,6 +1183,20 @@ final class NewSessionChoicesTests: XCTestCase {
         XCTAssertEqual(choices.currentModel?.key, "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "the machine's default")
     }
 
+    func testTheStartSendsTheCatalogueDefault() {
+        let result = NewSessionLaunch.resolve(
+            draft: NewSessionDraft(selectedMachineId: "m1", selectedPath: "/Users/steve/happy"),
+            pickedAgent: nil,
+            machines: [machine("m1", daemonState: Self.catalogue)],
+            sessions: [],
+            agentDefaultOverrides: [:],
+            prompt: "",
+            attachments: []
+        )
+        guard case .success(let launch) = result else { return XCTFail("refused: \(result)") }
+        XCTAssertEqual(launch.modelMode, "wangfu/Qwen3.6-35B-A3B-oQ4-mtp")
+    }
+
     func testAPickedCatalogueModelIsKept() {
         let choices = NewSessionChoices(.init(
             draft: NewSessionDraft(selectedMachineId: "m1", selectedPath: "/Users/steve/happy", modelMode: "DeepSeek/deepseek-flash"),
