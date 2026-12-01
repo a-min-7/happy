@@ -1155,14 +1155,61 @@ final class WorktreeListTests: XCTestCase {
 /// HomeDock.tsx's option derivation and useStartSessionFromDraft.ts's
 /// preamble, built from stored records.
 final class NewSessionChoicesTests: XCTestCase {
-    private func machine(_ id: String, name: String = "MacBook", active: Bool = true, createdAt: Int64 = 1, metadata: [String: JSONValue] = [:]) -> MachineRecord {
+
+    // MARK: The machine's CCR catalogue
+
+    private static let catalogue: JSONValue = .object([
+        "models": .array([
+            .object(["id": .string("wangfu/Qwen3.6-35B-A3B-oQ4-mtp"), "provider": .string("wangfu")]),
+            .object(["id": .string("DeepSeek/deepseek-flash"), "provider": .string("DeepSeek")]),
+            .object(["id": .string("grace/nemotron-super-120b"), "provider": .string("grace")]),
+        ]),
+        "defaultModel": .string("wangfu/Qwen3.6-35B-A3B-oQ4-mtp"),
+    ])
+
+    func testAMachinesCatalogueFillsClaudesModelMenu() {
+        let choices = NewSessionChoices(.init(
+            draft: NewSessionDraft(selectedMachineId: "m1", selectedPath: "/Users/steve/happy"),
+            machines: [machine("m1", daemonState: Self.catalogue)],
+            sessions: []
+        ))
+        XCTAssertEqual(choices.modelOptions.map(\.key), [
+            "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "DeepSeek/deepseek-flash", "grace/nemotron-super-120b",
+        ])
+        XCTAssertEqual(choices.modelOptions.map(\.name), [
+            "Qwen3.6-35B-A3B-oQ4-mtp", "deepseek-flash", "nemotron-super-120b",
+        ])
+        XCTAssertEqual(choices.modelSections.map(\.title), ["wangfu", "DeepSeek", "grace"])
+        XCTAssertEqual(choices.currentModel?.key, "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "the machine's default")
+    }
+
+    func testAPickedCatalogueModelIsKept() {
+        let choices = NewSessionChoices(.init(
+            draft: NewSessionDraft(selectedMachineId: "m1", selectedPath: "/Users/steve/happy", modelMode: "DeepSeek/deepseek-flash"),
+            machines: [machine("m1", daemonState: Self.catalogue)],
+            sessions: []
+        ))
+        XCTAssertEqual(choices.currentModel?.key, "DeepSeek/deepseek-flash")
+    }
+
+    func testAMachineWithoutACatalogueKeepsClaudesModels() {
+        let choices = NewSessionChoices(.init(
+            draft: NewSessionDraft(selectedMachineId: "m1", selectedPath: "/Users/steve/happy"),
+            machines: [machine("m1")],
+            sessions: []
+        ))
+        XCTAssertEqual(choices.currentModel?.key, "claude-opus-5")
+        XCTAssertFalse(choices.modelOptions.contains { $0.key.contains("/") })
+    }
+
+    private func machine(_ id: String, name: String = "MacBook", active: Bool = true, createdAt: Int64 = 1, metadata: [String: JSONValue] = [:], daemonState: JSONValue? = nil) -> MachineRecord {
         var values = metadata
         values["displayName"] = values["displayName"] ?? .string(name)
         values["homeDir"] = values["homeDir"] ?? .string("/Users/steve")
         return MachineRecord(
             id: id, seq: 0, createdAt: createdAt, updatedAt: 1, active: active, activeAt: 1,
             metadataVersion: 1, metadataCipher: "c", metadata: .object(values),
-            daemonStateVersion: 0, daemonStateCipher: nil, daemonState: nil, dataKeyCipher: "k", decryptable: true
+            daemonStateVersion: 0, daemonStateCipher: nil, daemonState: daemonState, dataKeyCipher: "k", decryptable: true
         )
     }
 

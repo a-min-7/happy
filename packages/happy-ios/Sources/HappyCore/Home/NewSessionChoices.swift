@@ -297,7 +297,8 @@ public struct NewSessionChoices: Equatable, Sendable {
             rig: rigCreation,
             picks: ComposerPicks(permissionMode: draft.permissionMode, modelMode: draft.modelMode, effortLevel: draft.effortLevel),
             overrides: inputs.agentDefaultOverrides,
-            cliVersion: cliVersion
+            cliVersion: cliVersion,
+            catalogue: ModelCatalogue.from(daemonState: selectedChoice?.happyMachine?.daemonState)
         )
         permissionOptions = modes.permissions
         modelOptions = modes.models
@@ -336,7 +337,8 @@ public struct NewSessionChoices: Equatable, Sendable {
         rig: RigSessionCreation?,
         picks: ComposerPicks,
         overrides: [String: JSONValue],
-        cliVersion: String?
+        cliVersion: String?,
+        catalogue: ModelCatalogue? = nil
     ) -> Modes {
         if let rig {
             let models = rig.models.map {
@@ -363,6 +365,24 @@ public struct NewSessionChoices: Equatable, Sendable {
             agentDefaultOverrides: overrides,
             cliVersion: cliVersion
         )
+        // Claude Code's model is whatever its gateway routes, so a machine
+        // that publishes its catalogue offers those models instead of the
+        // handful of Claude aliases. Permissions and effort stay as they are.
+        if agent == .claude, let catalogue, !catalogue.models.isEmpty {
+            let options = catalogue.models.map(Option.init)
+            let preferred = picks.modelMode.flatMap { key in
+                catalogue.models.contains { $0.key == key } ? key : nil
+            }
+            return Modes(
+                permissions: modes.availableModes.map(Option.init),
+                models: options,
+                modelSections: sections(catalogue.models),
+                efforts: modes.availableEffortLevels.map(Option.init),
+                permission: modes.permissionMode.map(Option.init),
+                model: resolve(options, [preferred, catalogue.defaultModel].compactMap { $0 }),
+                effort: modes.effortLevel.map(Option.init)
+            )
+        }
         return Modes(
             permissions: modes.availableModes.map(Option.init),
             models: modes.availableModels.map(Option.init),
