@@ -12,12 +12,14 @@ import { Metadata } from '@/api/types';
 import { decodeBase64 } from '@/api/encryption';
 import { TrackedSession, SessionEncryptionData } from './types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
+import type { TerminalVerbs } from '@/herdr/terminalOps';
 
 export function createDaemonControlServer({
   getChildren,
   getLostSessions,
   getTerminals,
   markTerminalsSeen,
+  terminalOps,
   stopSession,
   spawnSession,
   requestShutdown,
@@ -31,6 +33,8 @@ export function createDaemonControlServer({
   getTerminals?: () => Array<{ address: string; cwd: string; name?: string; agent?: string; word?: string; turn: number; seenTurn?: number; launcher?: string; model?: string; since: number }>;
   /** The same `terminal-seen` the phone's RPC reaches, for exercising it without a phone. */
   markTerminalsSeen?: (params: unknown) => Promise<{ applied: number }>;
+  /** The phone's read tier, for exercising it without a phone. */
+  terminalOps?: TerminalVerbs;
   stopSession: (sessionId: string) => boolean;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
@@ -167,6 +171,17 @@ export function createDaemonControlServer({
       if (!markTerminalsSeen) return { applied: 0 };
       return markTerminalsSeen(request.body);
     });
+
+    // The phone's read tier. Bodies are passed through as the marker does: the
+    // verbs validate, so these routes prove the same path the relay uses.
+    for (const [path, verb] of [['/terminal-read', 'read'], ['/terminal-send', 'send'], ['/terminal-keys', 'keys']] as const) {
+      typed.post(path, {
+        schema: { body: z.any() }
+      }, async (request) => {
+        if (!terminalOps) throw new Error('terminal verbs are not available');
+        return terminalOps[verb](request.body);
+      });
+    }
 
     // Stop specific session
     typed.post('/stop-session', {
