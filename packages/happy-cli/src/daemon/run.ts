@@ -11,6 +11,8 @@ import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
 import { seenMarker } from '@/herdr/seen';
 import { terminalVerbs } from '@/herdr/terminalOps';
+import { terminalAttach } from '@/herdr/attach';
+import { connectCore } from '@/herdr/connect';
 import { MachineMetadata, DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
@@ -359,6 +361,18 @@ export async function startDaemon(): Promise<void> {
     const terminalOps = terminalVerbs({
       rows: () => terminalRows,
       connection: coreConnection,
+    });
+
+    // A polled attach: a connection of its own, because closing it is how a
+    // phone detaches. It still refuses to start a core.
+    const attachOps = terminalAttach({
+      rows: () => terminalRows,
+      connect: async () => {
+        if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
+        const core = await findCore();
+        if (!core) throw new Error('no herdr core binary on this machine');
+        return connectCore({ bin: core.path });
+      },
     });
 
     // Helper functions
@@ -1263,6 +1277,7 @@ export async function startDaemon(): Promise<void> {
       getTerminals: () => terminalRows,
       markTerminalsSeen,
       terminalOps,
+      attachOps,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('happy-cli'),
@@ -1338,7 +1353,8 @@ export async function startDaemon(): Promise<void> {
       stopSession,
       requestShutdown: () => requestShutdown('happy-app'),
       markTerminalsSeen,
-      terminalOps
+      terminalOps,
+      attachOps
     });
 
     // Connect to server

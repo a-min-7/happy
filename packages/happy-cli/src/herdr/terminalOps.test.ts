@@ -25,6 +25,7 @@ function core(calls: Array<{ method: string; params: unknown }>, reply: unknown 
             return reply;
         },
         onFrame: () => {},
+        sendFrame: () => {},
         close: () => {},
     };
 }

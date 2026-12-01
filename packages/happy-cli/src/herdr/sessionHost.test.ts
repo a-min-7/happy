@@ -35,6 +35,7 @@ function fakeCore(record: Record<string, unknown> = { pid: 4242 }): FakeCore {
             return {};
         },
         onFrame: () => {},
+        sendFrame: () => {},
         close: () => { core.closed = true; },
     };
     return core;
