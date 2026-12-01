@@ -41,6 +41,8 @@ final class TerminalViewController: UIViewController {
     private var readAgain = false
     private var sending = false
     private var appeared = false
+    /// The feed is running and the app is in front: reads are wanted only then.
+    private var following = false
     private var readTimer: Timer?
 
     private static let keyFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .medium)
@@ -158,6 +160,9 @@ final class TerminalViewController: UIViewController {
     private func installKeys() {
         keysScroll.showsHorizontalScrollIndicator = false
         keysScroll.alwaysBounceHorizontal = false
+        // The layout already indents the row by the safe-area sides; letting
+        // the scroll view add its own would double it once a row overflows.
+        keysScroll.contentInsetAdjustmentBehavior = .never
         view.addSubview(keysScroll)
         keyButtons = Self.keys.map { key in
             let button = UIButton(type: .system)
@@ -237,11 +242,16 @@ final class TerminalViewController: UIViewController {
 
     private func startFollowing() {
         guard appeared, UIApplication.shared.applicationState == .active else { return }
+        following = true
         feed.start { session.machineDetails.snapshots(machineId: machineId) }
         read()
     }
 
     private func stopFollowing() {
+        // The flag, not just the feed: a read already queued behind one in
+        // flight, or a timer set by an action, must not start another RPC
+        // while the app is out of the front.
+        following = false
         feed.stop()
         readTimer?.invalidate()
         readTimer = nil
@@ -272,12 +282,17 @@ final class TerminalViewController: UIViewController {
     // MARK: Reading
 
     private func read() {
-        guard appeared else { return }
+        guard following else { return }
         if reading {
             readAgain = true
             return
         }
         reading = true
+        // What this read is *of*, taken now: the row can advance while the
+        // request is in flight, and stamping the newer turn would claim a
+        // screen nobody received and skip the catch-up read.
+        let stampTurn = row?.turn
+        let stampWord = row?.word
         let actions = session.detailActions
         let machineId = machineId
         let address = address
@@ -286,8 +301,8 @@ final class TerminalViewController: UIViewController {
             do {
                 let read = try await actions.readTerminal(machineId: machineId, address: address)
                 self.reading = false
-                self.readTurn = self.row?.turn
-                self.readWord = self.row?.word
+                self.readTurn = stampTurn
+                self.readWord = stampWord
                 self.show(read.text)
             } catch {
                 self.reading = false
@@ -388,6 +403,10 @@ final class TerminalViewController: UIViewController {
                 self.sending = false
                 self.updateControls()
                 let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.sendFailed
+                // A reply can land after the screen was popped; an alert
+                // from that controller would go nowhere, and the
+                // confirmation would never resume.
+                guard self.viewIfLoaded?.window != nil else { return }
                 // Only the daemon's working refusal can be overruled with
                 // force; a transport error or a lost terminal cannot, and
                 // offering to retry it would fail again.
@@ -423,6 +442,7 @@ final class TerminalViewController: UIViewController {
                 self.sending = false
                 self.updateControls()
                 let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.keysFailed
+                guard self.viewIfLoaded?.window != nil else { return }
                 Alerts.show(Strings.TerminalScreen.keysFailed, words, on: self)
             }
         }
