@@ -174,6 +174,26 @@ public struct SessionDetailActions: Sendable {
         await machines.machineMarkTerminalsSeen(machineId: machineId, rows: rows)
     }
 
+    /// The terminal's screen. A refusal carries the daemon's words: an
+    /// unknown address, or a core it could not reach.
+    public func readTerminal(machineId: String, address: String, lines: Int = 0) async throws -> MachineTerminalRead {
+        do { return try await machines.machineTerminalRead(machineId: machineId, address: address, lines: lines) }
+        catch { throw Failure(opsError(error)) }
+    }
+
+    /// Types text and presses Enter. A working terminal is refused unless
+    /// `force`, so the screen can offer to queue it.
+    public func sendToTerminal(machineId: String, address: String, text: String, force: Bool = false) async throws -> MachineTerminalSend {
+        do { return try await machines.machineTerminalSend(machineId: machineId, address: address, text: text, force: force) }
+        catch { throw Failure(opsError(error)) }
+    }
+
+    /// Presses keys from the daemon's whitelist.
+    public func pressTerminalKeys(machineId: String, address: String, keys: [String]) async throws -> MachineTerminalKeys {
+        do { return try await machines.machineTerminalKeys(machineId: machineId, address: address, keys: keys) }
+        catch { throw Failure(opsError(error)) }
+    }
+
     /// Writes a new display name, or none when `displayName` is empty.
     /// A failure refreshes machines and is rethrown.
     public func renameMachine(_ machine: MachineRecord, displayName: String) async throws {
