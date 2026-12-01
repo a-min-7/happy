@@ -403,6 +403,11 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     let herdrCoreSession: { close: () => void } | null = null;
     if (herdrTerminal) {
         void (async () => {
+            // A request left behind by a process that died while blocked
+            // names a terminal that is not this one's; nothing will ever
+            // answer it, so the phone would show the session waiting for
+            // ever. The watch below writes this process's own state.
+            session.updateAgentState((current) => applyTerminalBlocked(current, false));
             const core = await findCore();
             if (!core) return;
             const coreSession = await connectCore({ bin: core.path });
@@ -928,6 +933,13 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
                     await api.deactivateSession(session.sessionId);
                 } catch (err) {
                     logger.debug('[START] deactivateSession during cleanup failed:', err);
+                }
+
+                // A session that exits while its terminal is blocked must
+                // not leave the request behind: nobody can answer it any
+                // more, and the phone would show the chat waiting for ever.
+                if (herdrTerminal) {
+                    session.updateAgentState((current) => applyTerminalBlocked(current, false));
                 }
 
                 await session.flush();
