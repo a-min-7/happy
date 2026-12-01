@@ -88,7 +88,17 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
      */
     const close = (attach: Attach, purge: boolean): void => {
         if (attach.closed) {
-            if (purge) attaches.delete(attach.id);
+            // Already closed (overflow, the core's CLOSE, a lost connection);
+            // stop still frees the tail it was keeping for a final poll.
+            if (purge) {
+                attaches.delete(attach.id);
+                if (attach.timer) {
+                    clearTimeout(attach.timer);
+                    attach.timer = null;
+                }
+                attach.chunks = [];
+                attach.bytes = 0;
+            }
             return;
         }
         attach.closed = true;
@@ -178,7 +188,15 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
                     timer: null,
                 };
                 const deliver = (frame: Frame): void => {
-                    if (attach.closed || frame.channel !== attach.channel || frame.kind !== FrameKind.data) return;
+                    if (attach.closed || frame.channel !== attach.channel) return;
+                    // The core ends the stream with CLOSE, after the output
+                    // it still owed (a finished program's last screen). The
+                    // tail stays for the poll that reports `closed`.
+                    if (frame.kind === FrameKind.close) {
+                        close(attach, false);
+                        return;
+                    }
+                    if (frame.kind !== FrameKind.data) return;
                     attach.chunks.push({
                         seq: attach.next,
                         data: frame.payload.toString('base64'),
@@ -191,6 +209,9 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
                     attach.waiters.clear();
                 };
                 core.onFrame(deliver);
+                // A lost `hc connect` has no pending call to fail: without
+                // this the attach would answer empty polls for ever.
+                core.onClose(() => close(attach, false));
                 collecting = false;
                 for (const frame of early) deliver(frame);
 
@@ -210,8 +231,13 @@ export function terminalAttach(deps: AttachDeps): AttachVerbs {
             if (!attach) throw new Error(`unknown attach ${id.length > 0 ? id : '(none)'}`);
             touch(attach);
 
-            // A caller never asks for what it already has again.
-            const cursor = whole(request.cursor, 0);
+            // A caller never asks for what it already has again. A cursor
+            // past `next` is a client bug (sequence numbers restart with
+            // each attach): read as 0, it replays the buffer instead of
+            // pruning the new attach's paint and moving `credited` past
+            // bytes the core was never given back.
+            const asked = whole(request.cursor, 0);
+            const cursor = asked > attach.next ? 0 : asked;
             attach.chunks = pendingFrom(attach, cursor);
             attach.bytes = attach.chunks.reduce((sum, chunk) => sum + chunk.bytes, 0);
 
