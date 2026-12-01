@@ -43,6 +43,8 @@ final class TerminalViewController: UIViewController {
     private var appeared = false
     private var readTimer: Timer?
 
+    private static let keyFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .medium)
+
     private static let keys: [(title: String, label: String, key: String)] = [
         ("⏎", "Enter", "enter"),
         ("esc", "Escape", "esc"),
@@ -111,7 +113,12 @@ final class TerminalViewController: UIViewController {
             safeBottom: insets.bottom,
             keyboardOverlap: overlap,
             composerHeight: TerminalScreenLayout.Metrics.composerHeight,
-            keyWidths: keyButtons.map { max(0, $0.intrinsicContentSize.width) }
+            // The label's own width, not the button's: a system button's
+            // intrinsic size carries its own padding, which would double
+            // the layout's and push the last key off a 375 pt phone.
+            keyWidths: Self.keys.map { key in
+                (key.title as NSString).size(withAttributes: [.font: Self.keyFont]).width
+            }
         ))
         textView.frame = layout.text
         keysScroll.frame = layout.keys
@@ -157,7 +164,7 @@ final class TerminalViewController: UIViewController {
             button.setTitle(key.title, for: .normal)
             button.setTitleColor(UIColor(Palette.text), for: .normal)
             button.setTitleColor(UIColor(Palette.textSecondary), for: .disabled)
-            button.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+            button.titleLabel?.font = Self.keyFont
             button.backgroundColor = UIColor(Palette.inputBackground)
             button.layer.cornerRadius = TerminalScreenLayout.Metrics.keyRowHeight / 4
             button.accessibilityLabel = key.label
