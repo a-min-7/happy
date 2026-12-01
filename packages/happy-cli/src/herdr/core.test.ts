@@ -3,11 +3,11 @@
  * are injected so these tests never need herdr-core installed.
  */
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { createServer } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { coreDirs, coreIsRunning, coreNames, coreSocketPath, coreVersion, findCore, usualCoreDirs } from './core';
+import { coreDirs, coreIsRunning, coreNames, coreSocketPath, coreStatePresent, coreVersion, findCore, usualCoreDirs } from './core';
 
 describe('coreNames', () => {
     it('is herdr-core then hc, with no suffix outside Windows', () => {
@@ -72,6 +72,13 @@ describe('coreSocketPath', () => {
             .toBe('/run/user/501/herdr-core/default.sock');
     });
 
+    it('uses XDG_RUNTIME_DIR whenever it is set, as herdr-core does', () => {
+        // herdr-core does not test that dir for existence; testing it would
+        // look in the state dir on a host whose runtime dir is late.
+        expect(coreSocketPath({ XDG_RUNTIME_DIR: '/tmp/run' }, '/Users/me', 'linux', () => false))
+            .toBe('/tmp/run/herdr-core/default.sock');
+    });
+
     it('honours XDG_STATE_HOME', () => {
         expect(coreSocketPath({ XDG_STATE_HOME: '/tmp/state' }, '/Users/me', 'darwin', () => false))
             .toBe('/tmp/state/herdr-core/default/default.sock');
@@ -102,6 +109,23 @@ describe('coreIsRunning', () => {
 
     it('is false when there is no path to probe', async () => {
         await expect(coreIsRunning(null)).resolves.toBe(false);
+    });
+});
+
+describe('coreStatePresent', () => {
+    it('tells state on disk from an idle host', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'hc-state-'));
+        const env = { XDG_STATE_HOME: dir };
+        const state = join(dir, 'herdr-core', 'default');
+        await mkdir(state, { recursive: true });
+        try {
+            expect(coreStatePresent(env, '/Users/me')).toBe(false);
+            await writeFile(join(state, 'core.json'), '{}');
+            await writeFile(join(state, 'core.lock'), '1');
+            expect(coreStatePresent(env, '/Users/me')).toBe(true);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 });
 
