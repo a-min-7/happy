@@ -34,7 +34,7 @@ let package = Package(
         // The app itself. xtool expects this to be the product it packages.
         .library(name: "HappyApp", targets: ["HappyApp"]),
         // Everything the app is built from, for the XcodeGen app target.
-        .library(name: "HappyKit", targets: ["HappyCrypto", "HappyWire", "HappyStore", "HappyCore", "HappyAnalytics", "HappyLayout", "HappyIcons", "HappyUI"]),
+        .library(name: "HappyKit", targets: ["HappyCrypto", "HappyWire", "HappyStore", "HappyCore", "HappyAnalytics", "HappyLayout", "HappyIcons", "HappyUI", "HappyTerminalEngine"]),
         .library(name: "HappyGuestKit", targets: ["HappyGuest", "HappyGuestUI"]),
         // Native platform shells share services/models, never UI frameworks.
         .library(name: "HappyClientKit", targets: ["HappyCrypto", "HappyWire", "HappyStore", "HappyCore", "HappyLayout", "HappyIcons"]),
@@ -105,6 +105,22 @@ let package = Package(
             dependencies: ["HappyLayout"],
             exclude: ["LICENSES.md"]
         ),
+        // libghostty-vt 1.0 as an XCFramework: the terminal state engine the
+        // attach tier renders (MIT, © Ghostty contributors; see
+        // Vendor/GhosttyVT-LICENSE.txt). Vendored because XcodeGen needs the
+        // slices at build time; how it was built is in docs/TERMINAL-ENGINE.md.
+        // macOS slices let the engine's tests run here; Linux has none and the
+        // engine compiles to nothing there.
+        .binaryTarget(
+            name: "GhosttyVT",
+            path: "Vendor/GhosttyVT.xcframework"
+        ),
+        .target(
+            name: "HappyTerminalEngine",
+            dependencies: [
+                .target(name: "GhosttyVT", condition: .when(platforms: [.iOS, .macOS])),
+            ]
+        ),
         .target(
             name: "HappyUI",
             dependencies: [
@@ -152,6 +168,10 @@ let package = Package(
         .testTarget(
             name: "HappyIconsTests",
             dependencies: ["HappyIcons", "HappyLayout"]
+        ),
+        .testTarget(
+            name: "HappyTerminalEngineTests",
+            dependencies: ["HappyTerminalEngine"]
         ),
         .testTarget(
             // Needs UIKit to measure real views. Compiles to nothing on Linux;
