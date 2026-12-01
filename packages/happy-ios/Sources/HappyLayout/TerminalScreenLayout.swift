@@ -27,6 +27,9 @@ public struct TerminalScreenLayout: Equatable, Sendable {
         public static let keyRowHeight: CGFloat = 34
         public static let keyPaddingHorizontal: CGFloat = 12
         public static let keyGap: CGFloat = 6
+        /// The margin around a key's label, so a one-character key is not a
+        /// sliver and a word is not cramped.
+        public static let keyLabelPadding: CGFloat = 10
         public static let keyMinWidth: CGFloat = 34
         public static let composerPaddingHorizontal: CGFloat = 12
         public static let composerHeight: CGFloat = 44
@@ -42,17 +45,22 @@ public struct TerminalScreenLayout: Equatable, Sendable {
         public var size: CGSize
         /// Where the screen starts: the navigation bar's foot.
         public var top: CGFloat
+        /// The horizontal safe-area insets: a landscape phone's notch.
+        public var safeLeft: CGFloat
+        public var safeRight: CGFloat
         public var safeBottom: CGFloat
         /// How much of the screen's foot the keyboard covers.
         public var keyboardOverlap: CGFloat
         /// The composer's own height, measured from its text.
         public var composerHeight: CGFloat
-        /// The keys' measured widths, in drawing order.
+        /// The keys' measured label widths, in drawing order.
         public var keyWidths: [CGFloat]
 
         public init(
             size: CGSize,
             top: CGFloat = 0,
+            safeLeft: CGFloat = 0,
+            safeRight: CGFloat = 0,
             safeBottom: CGFloat = 0,
             keyboardOverlap: CGFloat = 0,
             composerHeight: CGFloat = Metrics.composerHeight,
@@ -60,6 +68,8 @@ public struct TerminalScreenLayout: Equatable, Sendable {
         ) {
             self.size = size
             self.top = top
+            self.safeLeft = safeLeft
+            self.safeRight = safeRight
             self.safeBottom = safeBottom
             self.keyboardOverlap = keyboardOverlap
             self.composerHeight = composerHeight
@@ -86,32 +96,34 @@ public struct TerminalScreenLayout: Equatable, Sendable {
         typealias M = Metrics
         let width = max(0, input.size.width)
         let height = max(0, input.size.height)
+        let left = max(0, input.safeLeft)
+        let right = max(0, input.safeRight)
         // A keyboard covers the home indicator's area, so the safe inset is
         // inside it; without one, the composer sits above that area.
         let foot = input.keyboardOverlap > 0 ? M.minBottomPadding : max(M.minBottomPadding, input.safeBottom)
         let bottom = height - input.keyboardOverlap - foot
         let composerHeight = max(0, input.composerHeight)
         let composerY = max(0, bottom - composerHeight)
-        composer = CGRect(x: M.composerPaddingHorizontal, y: composerY, width: max(0, width - 2 * M.composerPaddingHorizontal), height: composerHeight)
+        composer = CGRect(x: left + M.composerPaddingHorizontal, y: composerY, width: max(0, width - left - right - 2 * M.composerPaddingHorizontal), height: composerHeight)
 
         let keysY = max(0, composer.minY - M.sectionGap - M.keyRowHeight)
         keys = CGRect(x: 0, y: keysY, width: width, height: M.keyRowHeight)
 
-        var x = M.keyPaddingHorizontal
+        var x = left + M.keyPaddingHorizontal
         var buttons: [CGRect] = []
-        for keyWidth in input.keyWidths {
-            let buttonWidth = max(M.keyMinWidth, keyWidth)
+        for labelWidth in input.keyWidths {
+            let buttonWidth = max(M.keyMinWidth, labelWidth + 2 * M.keyLabelPadding)
             buttons.append(CGRect(x: x, y: 0, width: buttonWidth, height: M.keyRowHeight))
             x += buttonWidth + M.keyGap
         }
         keyButtons = buttons
-        keyContentWidth = buttons.isEmpty ? 0 : x - M.keyGap + M.keyPaddingHorizontal
+        keyContentWidth = buttons.isEmpty ? 0 : x - M.keyGap + M.keyPaddingHorizontal + right
 
         let textY = input.top + M.textPaddingTop
         text = CGRect(
-            x: M.textPaddingHorizontal,
+            x: left + M.textPaddingHorizontal,
             y: textY,
-            width: max(0, width - 2 * M.textPaddingHorizontal),
+            width: max(0, width - left - right - 2 * M.textPaddingHorizontal),
             height: max(0, keys.minY - M.textPaddingBottom - textY)
         )
 

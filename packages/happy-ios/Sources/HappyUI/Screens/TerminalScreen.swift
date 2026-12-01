@@ -106,10 +106,12 @@ final class TerminalViewController: UIViewController {
         let layout = TerminalScreenLayout(.init(
             size: view.bounds.size,
             top: insets.top,
+            safeLeft: insets.left,
+            safeRight: insets.right,
             safeBottom: insets.bottom,
             keyboardOverlap: overlap,
             composerHeight: TerminalScreenLayout.Metrics.composerHeight,
-            keyWidths: keyButtons.map { max(0, $0.intrinsicContentSize.width) + 20 }
+            keyWidths: keyButtons.map { max(0, $0.intrinsicContentSize.width) }
         ))
         textView.frame = layout.text
         keysScroll.frame = layout.keys
@@ -177,6 +179,13 @@ final class TerminalViewController: UIViewController {
         field.textColor = UIColor(Palette.inputText)
         field.returnKeyType = .send
         field.enablesReturnKeyAutomatically = true
+        // What is typed goes to a shell: no sentence capitalization, no
+        // autocorrection, and straight quotes and dashes stay as typed.
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
         field.delegate = self
         field.addTarget(self, action: #selector(fieldChanged), for: .editingChanged)
         composer.addSubview(field)
@@ -294,6 +303,10 @@ final class TerminalViewController: UIViewController {
             || textView.contentOffset.y >= textView.contentSize.height - textView.bounds.height - 24
         let offset = textView.contentOffset
         textView.text = text
+        // `contentSize` is the new text's only once the view has laid it
+        // out; without this the first read scrolls against the old (empty)
+        // size and the follower stays at the top for ever.
+        textView.layoutIfNeeded()
         if wasAtBottom {
             scrollToBottom()
         } else {
@@ -324,7 +337,11 @@ final class TerminalViewController: UIViewController {
 
     private func updateControls() {
         let ended = gone
-        field.isEnabled = !ended && !sending
+        // A send in flight must not take the keyboard away: disabling a
+        // first-responder field ends editing, and a slow machine would make
+        // the screen untypable for the call's whole timeout. The send
+        // button and the `sending` guard already refuse a second call.
+        field.isEnabled = !ended
         if ended {
             field.placeholder = Strings.TerminalScreen.ended
         } else {
@@ -350,7 +367,6 @@ final class TerminalViewController: UIViewController {
         let actions = session.detailActions
         let machineId = machineId
         let address = address
-        let working = row?.word == "working"
         Task { @MainActor [weak self] in
             do {
                 _ = try await actions.sendToTerminal(machineId: machineId, address: address, text: text, force: force)
@@ -365,10 +381,10 @@ final class TerminalViewController: UIViewController {
                 self.sending = false
                 self.updateControls()
                 let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.sendFailed
-                // The daemon refuses a *working* terminal, and only that
-                // refusal is the person's to overrule. The row can be a
-                // heartbeat behind, so the daemon's own words count too.
-                if !force, working || words.contains("is working") {
+                // Only the daemon's working refusal can be overruled with
+                // force; a transport error or a lost terminal cannot, and
+                // offering to retry it would fail again.
+                if !force, words.contains("is working") {
                     let again = await Alerts.confirm(
                         Strings.TerminalScreen.sendAnywayTitle, words,
                         confirmTitle: Strings.TerminalScreen.sendAnyway, on: self

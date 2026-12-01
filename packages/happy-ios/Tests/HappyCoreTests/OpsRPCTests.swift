@@ -292,6 +292,36 @@ final class OpsRPCTests: XCTestCase {
         XCTAssertNotNil(try store.session(id: "s"))
     }
 
+    /// The daemon's RPC layer seals a thrown handler as `{error}` inside a
+    /// reply the relay still acks `ok`. Reading such an answer as a result
+    /// made every refusal look like success: an unknown terminal read as an
+    /// empty screen, and the working refusal cleared the typed text.
+    func testASealedRefusalThrowsRatherThanReadingAsSuccess() async throws {
+        answer(.object(["error": .string("t4 is working; send again with force to queue it")]), machine: true)
+        do {
+            _ = try await machines.machineTerminalSend(machineId: "m", address: "t4", text: "hello")
+            XCTFail("a sealed refusal must throw")
+        } catch {
+            XCTAssertEqual(opsError(error), "t4 is working; send again with force to queue it")
+        }
+        // The seen write treats a refusal as "never reached the daemon", so
+        // the row stays lit instead of claiming the labels were applied.
+        let applied = await machines.machineMarkTerminalsSeen(machineId: "m", rows: [TerminalSeen(address: "t4", turn: 9)])
+        XCTAssertNil(applied)
+    }
+
+    func testTerminalVerbsCarryTheDaemonsOwnParams() async throws {
+        answer(.object(["text": .string("$ ls"), "complete": .bool(true), "how": .string("screen")]), machine: true)
+        let read = try await machines.machineTerminalRead(machineId: "m", address: "t4", lines: 40)
+        XCTAssertEqual(read.text, "$ ls")
+        try assertLast("m:terminal-read", .object(["address": .string("t4"), "lines": .number(40)]), machine: true)
+
+        answer(.object(["status": .string("blocked"), "turn": .number(7)]), machine: true)
+        let pressed = try await machines.machineTerminalKeys(machineId: "m", address: "t4", keys: ["enter"])
+        XCTAssertEqual(pressed.status, "blocked")
+        try assertLast("m:terminal-keys", .object(["address": .string("t4"), "keys": .array([.string("enter")])]), machine: true)
+    }
+
     func testForkAndRewindMethodPayloads() async throws {
         let claude = ClaudeForkSessionOptions(machineId: "m", directory: "/repo", claudeSessionId: "claude")
         answer(.object(["type": .string("success"), "newClaudeSessionId": .string("copy")]), machine: true)
