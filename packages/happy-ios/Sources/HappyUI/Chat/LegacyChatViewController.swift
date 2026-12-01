@@ -2168,6 +2168,11 @@ final class LegacyChatViewController: UIViewController, ChatListViewDelegate, Ch
             push(.sessionFile(id: chatId, path: path), context: context)
         case .permission(let tap):
             answer(tap)
+        case .openTerminal(let address):
+            // The machine is the session's own, from the state the screen
+            // already derived; no store read on the main thread.
+            guard let machineId = session.metadata?["machineId"]?.stringValue else { return }
+            push(.terminal(machineId: machineId, address: address), context: context)
         case .questionOption(let toolId, let questionId, let option):
             guard let form = questionForms[toolId]?.form, let question = form.questions.first(where: { $0.id == questionId }) else { return }
             var state = questionDrafts[toolId] ?? ChatQuestionState(form: form)

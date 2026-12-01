@@ -315,6 +315,9 @@ enum ChatRowAction: Equatable, Sendable {
     /// legacy chat's picture is its own outbox item, so both are its `localId`.
     case cancelUpload(messageId: String, piece: String)
     case permission(ChatPermissionTap)
+    /// The daemon's "waiting in its terminal" request: open that terminal
+    /// instead of answering a decision nobody asked for.
+    case openTerminal(address: String)
     /// An option in a tool's question form, by tool message id.
     case questionOption(toolId: String, questionId: String, option: Int)
     case questionSubmit(toolId: String)

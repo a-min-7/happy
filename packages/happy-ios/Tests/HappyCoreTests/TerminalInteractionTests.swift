@@ -5,6 +5,21 @@ import XCTest
 
 /// What the daemon's terminal verbs answer, read without a phone or a core.
 final class TerminalInteractionTests: XCTestCase {
+    func testTheBlockedRequestNamesItsTerminal() {
+        let input: JSONValue = .object(["note": .string("answer there"), "terminal": .string("emmy/t4")])
+        XCTAssertEqual(TerminalBlocked.address(id: "herdr:terminal-blocked", input: input), "emmy/t4")
+    }
+
+    func testARealPermissionIsNotTheBlockedRequest() {
+        XCTAssertNil(TerminalBlocked.address(id: "real-request", input: .object(["terminal": .string("t4")])))
+    }
+
+    func testADaemonThatDoesNotSayHasNoAddress() {
+        XCTAssertNil(TerminalBlocked.address(id: "herdr:terminal-blocked", input: .object(["note": .string("answer there")])))
+        XCTAssertNil(TerminalBlocked.address(id: "herdr:terminal-blocked", input: .object(["terminal": .string("")])))
+        XCTAssertNil(TerminalBlocked.address(id: "herdr:terminal-blocked", input: .object([:])))
+    }
+
     func testAReadCarriesTheCoreFields() {
         let read = MachineTerminalRead.decode(.object([
             "text": .string("$ ls\nREADME.md\n"),
