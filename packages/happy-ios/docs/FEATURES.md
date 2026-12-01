@@ -90,6 +90,9 @@ accident.
 - [x] Machine screen: status, sessions, resume, stop daemon, rename (`machine/[id].tsx`) — Secondary + Ops
   - `Screens/MachineScreen.swift`. machine/[id].tsx has no resume of its own; a session is resumed from session info.
   - Done: the screen follows the person's text size, the header's title and every row, which are measured from their labels as drawn, as Settings' are (docs/DYNAMIC-TYPE.md). Built, not run; nothing of the machine screen's own has a test at sizes, as its rows are Settings' Item rows, which have theirs.
+  - The core's terminals (`daemonState.terminals`) are rows between the CLI availability and the recent sessions: the address, then the program, launcher and model, with a blue dot for a turn nobody has read and an orange one for a terminal that needs a person. A dwell of 2 s with the row on screen writes `herdr.seen` back through the daemon (`MachineScreen`, `TerminalSeen`).
+  - Done: a terminal row opens `Screens/TerminalScreen.swift` — the daemon's `terminal.read` as monospaced text, a composer that types a line and Enter (`terminal.send`), and the keys a prompt asks for (`terminal.keys`: enter, esc, tab, the arrows, ctrl+c). It reads again when the row's turn or state word changes, never on a timer; keeps the reader's place unless they were at the bottom; stops following when the app leaves the front; and stores nothing — closing the screen ends it. A working terminal's refusal offers "Send anyway", the one refusal a person may overrule. The verbs and their guards are the daemon's (`packages/happy-cli/src/herdr/terminalOps.ts`); the screen has no test of its own, its layout is exact-frame tested in `TerminalScreenLayoutTests`.
+  - Not done: the `herdr:terminal-blocked` request in a chat still draws as an ordinary pending request; opening the terminal from there needs the daemon to publish the session's terminal address.
 
 ## Chat
 

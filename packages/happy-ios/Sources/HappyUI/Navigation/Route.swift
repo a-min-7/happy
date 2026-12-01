@@ -22,6 +22,9 @@ enum Route: Hashable {
     // Starting work
     case newSession(machineId: String?, path: String?, prompt: String?)
     case machine(id: String)
+    /// A machine's terminal that is not a session: read, typed into and
+    /// answered with keys, never a chat.
+    case terminal(machineId: String, address: String)
 
     // Settings
     case settings
@@ -69,6 +72,8 @@ enum Screens {
             return PlaceholderViewController(title: "")
         case .machine(let id):
             return MachineViewController(context: context, session: session, machineId: id)
+        case .terminal(let machineId, let address):
+            return TerminalViewController(context: context, session: session, machineId: machineId, address: address)
         case .newSession(let machineId, let path, let prompt):
             return NewSessionViewController(context: context, session: session, machineId: machineId, path: path, prompt: prompt)
         case .settingsAppearance:
