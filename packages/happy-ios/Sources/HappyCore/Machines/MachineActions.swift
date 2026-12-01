@@ -242,7 +242,14 @@ public struct MachineActions: Sendable {
         // — never a result to read a field out of. Without this every
         // refusal (`unknown terminal`, `is working`, a lost core) read as
         // success with empty answers.
-        if let refusal = answer["error"]?.stringValue { throw SessionActionError.failed(refusal) }
+        //
+        // `success` is the test, not the error field alone: `bash` and the
+        // file verbs answer a *failed command* with `{success: false,
+        // stdout, stderr, exitCode, error}` — a normal result whose output
+        // and exit code the caller needs. A sealed refusal never carries it.
+        if answer["success"] == nil, let refusal = answer["error"]?.stringValue {
+            throw SessionActionError.failed(refusal)
+        }
         return answer
     }
 
