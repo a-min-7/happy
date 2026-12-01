@@ -257,6 +257,14 @@ extension ChatRowRenderer {
         case .raw(let input, let output):
             if let input { entries.append(section(style.text.words.input, codeView(input, text: style.text), text: style.text)) }
             if let output { entries.append(section(style.text.words.output, codeView(output, text: style.text), text: style.text)) }
+        case .note(let sentence):
+            // The daemon's own request says one sentence; it draws as written
+            // words, not as a tool's INPUT.
+            let label = MeasuredText(ChatTextStyles.toolError.string(sentence, color: Palette.text, in: style.text.environment))
+            entries.append(ChatStackEntry(
+                piece: .text(label), marginBottom: 12,
+                padding: LayoutInsets(top: 12, left: 12, bottom: 0, right: 12)
+            ))
         case .view(let kind, let error):
             if let view = toolView(kind, message: message, views: views, style: style) { entries.append(view) }
             if let error { entries.append(toolError(error, text: style.text)) }

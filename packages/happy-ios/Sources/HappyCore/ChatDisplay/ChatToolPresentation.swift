@@ -92,6 +92,7 @@ extension ToolPresentation.Body {
         case .none, .error: .none
         case .view(let kind, _): .view(kind, error: nil)
         case .raw(let input, _): input.map { .raw(input: $0, output: nil) } ?? .none
+        case .note: self
         }
     }
 }
@@ -134,6 +135,9 @@ public struct ToolPresentation: Equatable, Sendable {
         case error(String)
         /// The fallback: INPUT as JSON, OUTPUT once it completed.
         case raw(input: String?, output: String?)
+        /// One sentence in the card, with no INPUT heading: what the
+        /// daemon's own request says ("waiting in its terminal").
+        case note(String)
     }
 
     public var form: Form
@@ -206,6 +210,13 @@ public enum ChatToolPresentation {
         let name = tool.name
         if ChatToolDisplay.isHidden(name) { return nil }
         let known = knownNames.contains(name)
+        // The daemon's "waiting in its terminal" request: a sentence and a
+        // place, never a tool's arguments.
+        let blockedNote: String? = tool.permission.flatMap { permission in
+            guard TerminalBlocked.isRequest(permission.id) else { return nil }
+            let note = tool.input["note"]?.stringValue
+            return note?.isEmpty == false ? note : nil
+        }
 
         var minimal = !known && context.flavor == "gemini"
         var title = ToolText.literal(ChatToolDisplay.displayTitle(tool, words: words))
@@ -221,7 +232,9 @@ public enum ChatToolPresentation {
         if known, let knownMinimal = knownMinimal(tool, children: children) {
             minimal = knownMinimal
         }
-        if name == "CodexBash", let first = tool.input["parsed_cmd"]?.arrayValue?.first {
+        if blockedNote != nil {
+            icon = .terminal
+        } else if name == "CodexBash", let first = tool.input["parsed_cmd"]?.arrayValue?.first {
             switch first["type"]?.stringValue {
             case "read": icon = .read
             case "write": icon = .edit
@@ -268,6 +281,11 @@ public enum ChatToolPresentation {
             if view.hasContent(tool, children: children) || error != nil { full = .view(view, error: error) }
         } else if let errorText, !isToolUseError {
             full = .error(errorText)
+        } else if let blockedNote {
+            // The daemon's request is a sentence, not a tool's arguments:
+            // its input JSON (`note`, and the terminal it names) is for the
+            // screen that opens, never for the card.
+            full = .note(blockedNote)
         } else {
             let input = truthy(tool.input) ? pretty(tool.input) : nil
             let output = tool.state == .completed && truthy(tool.result) ? tool.result.map { $0.stringValue ?? pretty($0) } : nil

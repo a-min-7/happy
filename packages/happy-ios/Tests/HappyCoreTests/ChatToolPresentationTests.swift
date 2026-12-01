@@ -441,6 +441,38 @@ final class ToolDiffInputsTests: XCTestCase {
     }
 }
 
+/// The daemon's own "waiting in its terminal" request, which is not a
+/// tool: its card says the sentence, not its input JSON.
+final class TerminalBlockedPresentationTests: XCTestCase {
+    private var blocked: ToolCall {
+        tool(
+            "terminal",
+            ["note": "This session is waiting in its terminal. Answer there, or switch it to remote to answer from here.",
+             "terminal": "t42"],
+            state: .running,
+            permission: ToolPermission(id: "herdr:terminal-blocked:123", status: .pending)
+        )
+    }
+
+    func testTheCardSaysTheSentenceAndNotTheInput() {
+        let shown = present(blocked)
+        XCTAssertEqual(shown.body, .note("This session is waiting in its terminal. Answer there, or switch it to remote to answer from here."))
+        XCTAssertEqual(shown.expandedBody, shown.body)
+        XCTAssertEqual(shown.icon, .terminal)
+        XCTAssertTrue(shown.awaitingDecision)
+    }
+
+    func testTheScreenItOpensStillHasTheAddress() {
+        XCTAssertEqual(TerminalBlocked.address(id: "herdr:terminal-blocked:123", input: blocked.input), "t42")
+    }
+
+    func testAnOrdinaryToolKeepsItsRawInput() {
+        let shown = present(tool("read_agent_history", ["limit": 5], state: .running,
+                                 permission: ToolPermission(id: "real", status: .pending)))
+        guard case .raw = shown.body else { return XCTFail("expected the raw input, got \(shown.body)") }
+    }
+}
+
 final class ToolFileInputTests: XCTestCase {
     func testTheAttachmentReadsLikeItsSchema() {
         let input = ToolFileInput(["ref": "r1", "name": "photo.png", "size": 1200, "image": ["width": 640, "height": 480, "thumbhash": "abc"]])
