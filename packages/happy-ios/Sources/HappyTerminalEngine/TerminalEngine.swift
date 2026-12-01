@@ -12,7 +12,9 @@ import GhosttyVt
 /// The C library is not thread-safe per terminal. The engine serialises its
 /// own calls on a private queue, and every method is safe to call from any
 /// thread.
-public final class TerminalEngine {
+public final class TerminalEngine: @unchecked Sendable {
+    // `@unchecked`: the pointer is mutable, but every call to the C library
+    // happens on `queue`, so the engine is safe to hand across tasks.
     private let queue = DispatchQueue(label: "happy.terminal-engine")
     private var terminal: GhosttyTerminal?
 
