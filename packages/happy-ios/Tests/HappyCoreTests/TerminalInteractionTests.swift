@@ -25,6 +25,23 @@ final class TerminalInteractionTests: XCTestCase {
         XCTAssertNil(TerminalBlocked.address(id: "herdr:terminal-blocked", input: .object([:])))
     }
 
+    func testAnAttachPollDecodesItsChunks() {
+        let poll = MachineAttachPoll.decode(.object([
+            "chunks": .array([
+                .object(["seq": .number(1), "data": .string(Data("hi".utf8).base64EncodedString())]),
+                .object(["seq": .number(2), "data": .string("not base64!")]),
+            ]),
+            "next": .number(2),
+            "closed": .bool(false),
+        ]))
+        XCTAssertEqual(poll.chunks.map(\.data), [Data("hi".utf8)], "half a chunk is dropped, never a corrupted screen")
+        XCTAssertEqual(poll.next, 2)
+        XCTAssertFalse(poll.closed)
+        let empty = MachineAttachPoll.decode(.object([:]))
+        XCTAssertEqual(empty.chunks, [])
+        XCTAssertEqual(empty.next, 0)
+    }
+
     func testAReadCarriesTheCoreFields() {
         let read = MachineTerminalRead.decode(.object([
             "text": .string("$ ls\nREADME.md\n"),

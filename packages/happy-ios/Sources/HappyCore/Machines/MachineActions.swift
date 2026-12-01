@@ -110,6 +110,28 @@ public struct MachineActions: Sendable {
         ))
     }
 
+    /// Opens a polled attach to a terminal and returns the id its polls use.
+    /// The daemon buffers the core's stream; the phone reads it in order.
+    public func machineTerminalAttachStart(machineId: String, address: String, cols: Int = 80, rows: Int = 24) async throws -> String {
+        let reply = try await call(machineId: machineId, method: "terminal-attach-start", params: .object([
+            "address": .string(address), "cols": .number(Double(cols)), "rows": .number(Double(rows)),
+        ]))
+        guard let id = reply["id"]?.stringValue, !id.isEmpty else { throw SessionOpsError.malformedResponse }
+        return id
+    }
+
+    /// The bytes after `cursor`, and whether the attach has ended.
+    public func machineTerminalAttachPoll(machineId: String, id: String, cursor: Int) async throws -> MachineAttachPoll {
+        MachineAttachPoll.decode(try await call(machineId: machineId, method: "terminal-attach-poll", params: .object([
+            "id": .string(id), "cursor": .number(Double(max(0, cursor))),
+        ])))
+    }
+
+    /// Ends the attach (and the core stream with it).
+    public func machineTerminalAttachStop(machineId: String, id: String) async throws {
+        _ = try await call(machineId: machineId, method: "terminal-attach-stop", params: .object(["id": .string(id)]))
+    }
+
     /// Ports ops.ts machineDelete.
     public func machineDelete(machineId: String) async -> MachineOperationResult {
         do {
