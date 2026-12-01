@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { createServer } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { coreDirs, coreIsRunning, coreNames, coreSocketPath, coreStatePresent, coreVersion, findCore, usualCoreDirs } from './core';
+import { coreAbsenceHint, coreDirs, coreIsRunning, coreNames, coreSocketPath, coreStatePresent, coreVersion, findCore, usualCoreDirs } from './core';
 
 describe('coreNames', () => {
     it('is herdr-core then hc, with no suffix outside Windows', () => {
@@ -123,6 +123,33 @@ describe('coreStatePresent', () => {
             await writeFile(join(state, 'core.json'), '{}');
             await writeFile(join(state, 'core.lock'), '1');
             expect(coreStatePresent(env, '/Users/me')).toBe(true);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('coreAbsenceHint', () => {
+    it('is empty for an idle host with nothing configured', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'hc-hint-'));
+        try {
+            expect(coreAbsenceHint({ XDG_STATE_HOME: dir, XDG_CONFIG_HOME: dir }, '/Users/me')).toBe('');
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('names state on disk and a config file that exists', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'hc-hint-'));
+        const env = { XDG_STATE_HOME: dir, XDG_CONFIG_HOME: dir };
+        try {
+            await mkdir(join(dir, 'herdr-core', 'default'), { recursive: true });
+            await writeFile(join(dir, 'herdr-core', 'default', 'core.json'), '{}');
+            await writeFile(join(dir, 'herdr-core', 'default', 'core.lock'), '1');
+            expect(coreAbsenceHint(env, '/Users/me')).toContain('state is on disk');
+            await mkdir(join(dir, 'herdr-core'), { recursive: true });
+            await writeFile(join(dir, 'herdr-core', 'config.toml'), '');
+            expect(coreAbsenceHint(env, '/Users/me')).toContain('config.toml');
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
