@@ -715,6 +715,12 @@ extension ChatRowRenderer {
         _ permission: ToolPermission, tool: ToolCall, busy: PermissionButton.Kind?, flavor: String?,
         maxListHeight: CGFloat = PermissionFooterLayout.Metrics.maxListHeight, text: ChatRowText
     ) -> ChatPiece {
+        // "Waiting in its terminal" is not a decision: the daemon offers
+        // nothing to allow, and the answer is in the terminal the request
+        // names. One button opens it, in the footer the buttons would use.
+        if let address = TerminalBlocked.address(id: permission.id, input: tool.input) {
+            return openTerminalFooter(address, text: text)
+        }
         let buttons = ChatPermissionButtons.buttons(permission, toolName: tool.name, toolInput: tool.input, flavor: flavor)
         let pending = permission.status == .pending
         let labels = buttons.map { button in
@@ -754,6 +760,31 @@ extension ChatRowRenderer {
             guard layout.scrolls else { return (items, hits) }
             let list = ChatRowPlan(id: "permissions", size: CGSize(width: layout.list.width, height: layout.listContentHeight), items: items, hits: hits)
             return ([.scroller(list, frame: layout.list.offsetBy(dx: frame.minX, dy: frame.minY), vertical: true)], [])
+        }
+    }
+
+    /// The one "Open the terminal" button a `herdr:terminal-blocked` request
+    /// shows: the same footer a permission's buttons sit in, with a single
+    /// action. It answers nothing — it goes to where the answer is.
+    private static func openTerminalFooter(_ address: String, text: ChatRowText) -> ChatPiece {
+        let label = ChatTextStyles.permissionButton.string(
+            Strings.TerminalScreen.openButton, color: Palette.text, lineBreakMode: .byTruncatingTail, in: text.environment)
+        let measured = MeasuredText(label, maxLines: 2)
+        func layout(_ width: CGFloat) -> PermissionFooterLayout {
+            PermissionFooterLayout(width: width, labels: [measured.measurable], maxListHeight: PermissionFooterLayout.Metrics.maxListHeight)
+        }
+        return ChatPiece(measurable: Measurable { layout($0).size }) { frame in
+            typealias M = PermissionFooterLayout.Metrics
+            let layout = layout(frame.width)
+            let box = layout.buttons[0].offsetBy(dx: frame.minX, dy: frame.minY)
+            let labelFrame = layout.labels[0].offsetBy(dx: frame.minX, dy: frame.minY)
+            return ([
+                .box(ChatBox(
+                    frame: box, fill: Palette.surface,
+                    border: Palette.legacyDivider, borderWidth: M.buttonBorder, radius: M.buttonRadius
+                )),
+                .text(measured.layout(for: layout.labels[0]), labelFrame),
+            ], [ChatHit(frame: box, action: .openTerminal(address: address))])
         }
     }
 }

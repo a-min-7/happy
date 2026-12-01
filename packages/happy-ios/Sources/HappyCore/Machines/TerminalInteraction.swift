@@ -1,6 +1,23 @@
 import Foundation
 import HappyWire
 
+/// The daemon's pseudo-request for a session waiting in its own terminal
+/// (`herdr:terminal-blocked`): not a decision — the answer is in the terminal
+/// — and the request names that terminal, so a chat can open it instead of
+/// offering buttons that would answer something nobody asked.
+public enum TerminalBlocked {
+    /// The daemon's id for the request (`terminalBlocked.ts`).
+    public static let requestId = "herdr:terminal-blocked"
+
+    /// The terminal the request names, when this permission is that request;
+    /// nil for every real permission, and for a daemon that does not say.
+    public static func address(id: String, input: JSONValue) -> String? {
+        guard id == requestId else { return nil }
+        let value = input["terminal"]?.stringValue
+        return value?.isEmpty == false ? value : nil
+    }
+}
+
 /// One read of a terminal, as the daemon's `terminal-read` answers it.
 ///
 /// The daemon passes the core's own `terminal.read` through, so these are the

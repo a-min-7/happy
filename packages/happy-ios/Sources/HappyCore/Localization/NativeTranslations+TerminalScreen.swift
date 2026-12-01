@@ -11,6 +11,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "This terminal is no longer running.",
             "native.terminal.sendFailed": "The text did not go in.",
             "native.terminal.keysFailed": "The key did not go in.",
+            "native.terminal.openButton": "Open the terminal",
         ],
         "ru": [
             "native.terminal.placeholder": "Введите в терминал",
@@ -21,6 +22,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Этот терминал больше не работает.",
             "native.terminal.sendFailed": "Текст не был введён.",
             "native.terminal.keysFailed": "Клавиша не была нажата.",
+            "native.terminal.openButton": "Открыть терминал",
         ],
         "pl": [
             "native.terminal.placeholder": "Wpisz w terminal",
@@ -31,6 +33,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Ten terminal nie działa już.",
             "native.terminal.sendFailed": "Tekst nie został wpisany.",
             "native.terminal.keysFailed": "Klawisz nie został naciśnięty.",
+            "native.terminal.openButton": "Otwórz terminal",
         ],
         "es": [
             "native.terminal.placeholder": "Escribe en el terminal",
@@ -41,6 +44,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Este terminal ya no se está ejecutando.",
             "native.terminal.sendFailed": "El texto no se envió.",
             "native.terminal.keysFailed": "La tecla no se envió.",
+            "native.terminal.openButton": "Abrir el terminal",
         ],
         "it": [
             "native.terminal.placeholder": "Scrivi nel terminale",
@@ -51,6 +55,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Questo terminale non è più in esecuzione.",
             "native.terminal.sendFailed": "Il testo non è stato inviato.",
             "native.terminal.keysFailed": "Il tasto non è stato inviato.",
+            "native.terminal.openButton": "Apri il terminale",
         ],
         "pt": [
             "native.terminal.placeholder": "Escreva no terminal",
@@ -61,6 +66,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Este terminal não está mais em execução.",
             "native.terminal.sendFailed": "O texto não foi enviado.",
             "native.terminal.keysFailed": "A tecla não foi enviada.",
+            "native.terminal.openButton": "Abrir o terminal",
         ],
         "ca": [
             "native.terminal.placeholder": "Escriu al terminal",
@@ -71,6 +77,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "Aquest terminal ja no s'està executant.",
             "native.terminal.sendFailed": "El text no s'ha enviat.",
             "native.terminal.keysFailed": "La tecla no s'ha enviat.",
+            "native.terminal.openButton": "Obre el terminal",
         ],
         "zh-Hans": [
             "native.terminal.placeholder": "在终端中输入",
@@ -81,6 +88,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "此终端已不再运行。",
             "native.terminal.sendFailed": "文本未能输入。",
             "native.terminal.keysFailed": "按键未能输入。",
+            "native.terminal.openButton": "打开终端",
         ],
         "zh-Hant": [
             "native.terminal.placeholder": "在終端機中輸入",
@@ -91,6 +99,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "此終端機已不再執行。",
             "native.terminal.sendFailed": "文字未能輸入。",
             "native.terminal.keysFailed": "按鍵未能輸入。",
+            "native.terminal.openButton": "開啟終端機",
         ],
         "ja": [
             "native.terminal.placeholder": "ターミナルに入力",
@@ -101,6 +110,7 @@ extension TranslationCatalog {
             "native.terminal.ended": "このターミナルはもう実行されていません。",
             "native.terminal.sendFailed": "テキストを入力できませんでした。",
             "native.terminal.keysFailed": "キーを送信できませんでした。",
+            "native.terminal.openButton": "ターミナルを開く",
         ],
     ]
 }
