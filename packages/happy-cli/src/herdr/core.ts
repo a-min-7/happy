@@ -10,6 +10,7 @@
  */
 import { execFile } from 'child_process';
 import { existsSync } from 'fs';
+import { connect as netConnect } from 'net';
 import { homedir } from 'os';
 import { join, win32 } from 'path';
 
@@ -110,4 +111,59 @@ export async function findCore(options: Partial<CoreSearch> = {}): Promise<Found
         if (found) return { path: candidate, version: found };
     }
     return null;
+}
+
+/**
+ * Where herdr-core keeps the socket for the session this process would reach.
+ *
+ * The rule is herdr-core's own (`crates/herdr-core/src/paths.rs`):
+ * `HC_SESSION` (trimmed, `default` when unset) names the session; `HC_SOCKET`
+ * overrides the path entirely; otherwise the socket sits in the runtime dir
+ * when there is one, else beside the state (`$XDG_STATE_HOME` or
+ * `~/.local/state/herdr-core/<session>/<session>.sock`).
+ *
+ * Null where it cannot be computed — a Windows named pipe, or a session name
+ * herdr-core itself would refuse. A `socket` set in herdr-core's
+ * `config.toml` is not read here, so the watch then behaves as if no core is
+ * running: no rows, and no core started. That is the safe direction.
+ */
+export function coreSocketPath(
+    env: NodeJS.ProcessEnv = process.env,
+    home: string = homedir(),
+    platform: NodeJS.Platform = process.platform,
+    isDirectory: (path: string) => boolean = existsSync,
+): string | null {
+    if (platform === 'win32') return null;
+    const session = (env.HC_SESSION ?? '').trim() || 'default';
+    if (session === '.' || session === '..' || /[\u0000-\u001f/\\:*?"<>|]/.test(session)) return null;
+    if (env.HC_SOCKET) return env.HC_SOCKET;
+    const state = join(env.XDG_STATE_HOME || join(home, '.local', 'state'), 'herdr-core', session);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
+    const runtime = env.XDG_RUNTIME_DIR || `/run/user/${uid}`;
+    const run = isDirectory(runtime) ? join(runtime, 'herdr-core') : state;
+    return join(run, `${session}.sock`);
+}
+
+/**
+ * Whether a core is already listening — and never whether it could be
+ * started. `hc server status` is not this question: it starts a core when
+ * none runs (measured 2026-12-01, hc 0.1.22), so the only side-effect-free
+ * probe is the socket itself. A connection that is closed at once is a
+ * client that said nothing, which the core drops.
+ */
+export async function coreIsRunning(
+    socketPath: string | null = coreSocketPath(),
+    timeoutMs = 300,
+): Promise<boolean> {
+    if (!socketPath) return false;
+    return new Promise((resolve) => {
+        const socket = netConnect({ path: socketPath });
+        const finish = (running: boolean): void => {
+            socket.destroy();
+            resolve(running);
+        };
+        socket.setTimeout(timeoutMs, () => finish(false));
+        socket.once('connect', () => finish(true));
+        socket.once('error', () => finish(false));
+    });
 }

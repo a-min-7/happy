@@ -5,7 +5,7 @@ import axios from 'axios';
 
 import { ApiClient } from '@/api/api';
 import { TrackedSession, SessionEncryptionData } from './types';
-import { findCore } from '@/herdr/core';
+import { coreIsRunning, findCore } from '@/herdr/core';
 import { herdrSessionHost, sessionLabels, type SessionHost } from '@/herdr/sessionHost';
 import { loadTerminalRegistry } from '@/herdr/terminalRegistry';
 import { watchTerminals, type TerminalRow } from '@/herdr/terminals';
@@ -291,6 +291,14 @@ export async function startDaemon(): Promise<void> {
       try {
         const host = await getHerdrHost();
         if (!host) return;
+        // `hc connect` starts a core when none runs, and a core is the
+        // operator's decision (`launchctl kickstart` or `hc server start`),
+        // never a side effect of a Happy daemon. So the watch attaches to a
+        // core that is already up and otherwise does nothing.
+        if (!(await coreIsRunning())) {
+          logger.debug('[DAEMON RUN] No core is running; the terminal watch never starts one');
+          return;
+        }
         const session = await host.connection();
         terminalWatch = await watchTerminals(session, (rows) => {
           terminalRows = rows;
@@ -310,9 +318,11 @@ export async function startDaemon(): Promise<void> {
         }, {
           // A core that restarts takes the event channel with it. The host
           // caches one connection, so recovery means dropping it and asking
-          // for another — only reached once a call has already failed.
+          // for another — only reached once a call has already failed, and
+          // only when a core is running again, so recovery cannot start one.
           reconnect: async () => {
             host.close();
+            if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
             return host.connection();
           }
         });
@@ -330,6 +340,9 @@ export async function startDaemon(): Promise<void> {
     const markTerminalsSeen = seenMarker({
       rows: () => terminalRows,
       connection: async () => {
+        // The rows outlive the core that produced them; a mark must not be
+        // what brings a core back.
+        if (!(await coreIsRunning())) throw new Error('herdr-core is not running');
         const host = await getHerdrHost();
         if (!host) throw new Error('no herdr core on this machine');
         return host.connection();

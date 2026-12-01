@@ -3,7 +3,11 @@
  * are injected so these tests never need herdr-core installed.
  */
 import { describe, expect, it } from 'vitest';
-import { coreDirs, coreNames, coreVersion, findCore, usualCoreDirs } from './core';
+import { mkdtemp, rm } from 'fs/promises';
+import { createServer } from 'net';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { coreDirs, coreIsRunning, coreNames, coreSocketPath, coreVersion, findCore, usualCoreDirs } from './core';
 
 describe('coreNames', () => {
     it('is herdr-core then hc, with no suffix outside Windows', () => {
@@ -44,6 +48,60 @@ describe('coreDirs', () => {
 
     it('skips empty PATH entries rather than searching the working directory', () => {
         expect(coreDirs({ PATH: ':/a::' }, '/Users/me', 'linux').slice(0, 1)).toEqual(['/a']);
+    });
+});
+
+describe('coreSocketPath', () => {
+    it('puts the default session beside the state when there is no runtime dir', () => {
+        expect(coreSocketPath({}, '/Users/me', 'darwin', () => false))
+            .toBe('/Users/me/.local/state/herdr-core/default/default.sock');
+    });
+
+    it('names the session from HC_SESSION, trimmed', () => {
+        expect(coreSocketPath({ HC_SESSION: '  probe ' }, '/Users/me', 'darwin', () => false))
+            .toBe('/Users/me/.local/state/herdr-core/probe/probe.sock');
+    });
+
+    it('lets HC_SOCKET win over every other rule', () => {
+        expect(coreSocketPath({ HC_SOCKET: '/tmp/x.sock', HC_SESSION: 'zz' }, '/Users/me', 'darwin', () => false))
+            .toBe('/tmp/x.sock');
+    });
+
+    it('uses the runtime dir when one exists: herdr-core drops the session subdirectory there', () => {
+        expect(coreSocketPath({ XDG_RUNTIME_DIR: '/run/user/501' }, '/Users/me', 'linux', (path) => path === '/run/user/501'))
+            .toBe('/run/user/501/herdr-core/default.sock');
+    });
+
+    it('honours XDG_STATE_HOME', () => {
+        expect(coreSocketPath({ XDG_STATE_HOME: '/tmp/state' }, '/Users/me', 'darwin', () => false))
+            .toBe('/tmp/state/herdr-core/default/default.sock');
+    });
+
+    it('is null where herdr-core would refuse the session name, and on Windows', () => {
+        expect(coreSocketPath({ HC_SESSION: 'a/b' }, '/Users/me', 'darwin', () => false)).toBeNull();
+        expect(coreSocketPath({ HC_SESSION: '..' }, '/Users/me', 'darwin', () => false)).toBeNull();
+        expect(coreSocketPath({}, 'C:\\Users\\me', 'win32', () => false)).toBeNull();
+    });
+});
+
+describe('coreIsRunning', () => {
+    it('is true only while something listens on the socket', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'hc-core-'));
+        const socketPath = join(dir, 'default.sock');
+        const server = createServer();
+        await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+        try {
+            await expect(coreIsRunning(socketPath)).resolves.toBe(true);
+        } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+        // The stale file may remain; a listener that is gone is not a core.
+        await expect(coreIsRunning(socketPath)).resolves.toBe(false);
+        await rm(dir, { recursive: true, force: true });
+    });
+
+    it('is false when there is no path to probe', async () => {
+        await expect(coreIsRunning(null)).resolves.toBe(false);
     });
 });
 
