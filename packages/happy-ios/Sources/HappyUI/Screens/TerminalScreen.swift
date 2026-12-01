@@ -1,0 +1,415 @@
+#if canImport(UIKit)
+import HappyCore
+import HappyLayout
+import UIKit
+
+/// A terminal that is not a chat: its screen, read from the daemon, and the
+/// one line a person types back, with the keys that answer a prompt.
+///
+/// Three promises, from `docs/plans`' read tier:
+///
+/// - **It follows the daemon's own signal.** The machine feed already carries
+///   the terminal's `turn` and state word; a read runs when one of those
+///   changes, never on a timer (the Emacs package's stamp rule).
+/// - **It is live only.** Nothing is stored: no message records, no chat, no
+///   row in the offline store. Closing the screen ends it.
+/// - **It is read-only when the app is not in front.** Backgrounding stops
+///   the feed, exactly as `MachineScreen` stops its dwell.
+final class TerminalViewController: UIViewController {
+    private let context: AppContext
+    private let session: AccountSession
+    private let machineId: String
+    private let address: String
+
+    private let textView = UITextView()
+    private let keysScroll = UIScrollView()
+    private var keyButtons: [UIButton] = []
+    private let composer = UIView()
+    private let field = UITextField()
+    private let sendButton = UIButton(type: .system)
+    private let keyboardTracker = UIView()
+
+    /// The row as the machine feed last published it; nil once it is gone.
+    private var row: MachineTerminal?
+    /// Whether a row was ever published, so gone can be told from not yet.
+    private var sawRow = false
+    /// What the last successful read was of: a change in either starts another.
+    private var readTurn: Int?
+    private var readWord: String?
+
+    private var reading = false
+    private var readAgain = false
+    private var sending = false
+    private var appeared = false
+    private var readTimer: Timer?
+
+    private static let keys: [(title: String, label: String, key: String)] = [
+        ("⏎", "Enter", "enter"),
+        ("esc", "Escape", "esc"),
+        ("tab", "Tab", "tab"),
+        ("↑", "Up", "up"),
+        ("↓", "Down", "down"),
+        ("←", "Left", "left"),
+        ("→", "Right", "right"),
+        ("^C", "Control-C", "ctrl+c"),
+    ]
+
+    init(context: AppContext, session: AccountSession, machineId: String, address: String) {
+        self.context = context
+        self.session = session
+        self.machineId = machineId
+        self.address = address
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func loadView() {
+        view = UIView()
+        view.backgroundColor = UIColor(Palette.groupedBackground)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        setPlainHeaderTitle(address)
+        minimalBackButton()
+        installText()
+        installKeys()
+        installComposer()
+        installKeyboardTracker()
+        // A screen that is not in front follows nothing; the selectors are
+        // removed with the screen.
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(appResignedActive), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appBecameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        appeared = true
+        startFollowing()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        appeared = false
+        stopFollowing()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let insets = view.safeAreaInsets
+        let overlap = max(0, view.bounds.height - keyboardTracker.frame.minY)
+        let layout = TerminalScreenLayout(.init(
+            size: view.bounds.size,
+            top: insets.top,
+            safeBottom: insets.bottom,
+            keyboardOverlap: overlap,
+            composerHeight: TerminalScreenLayout.Metrics.composerHeight,
+            keyWidths: keyButtons.map { max(0, $0.intrinsicContentSize.width) + 20 }
+        ))
+        textView.frame = layout.text
+        keysScroll.frame = layout.keys
+        keysScroll.contentSize = CGSize(width: layout.keyContentWidth, height: layout.keys.height)
+        for (button, frame) in zip(keyButtons, layout.keyButtons) { button.frame = frame }
+        composer.frame = layout.composer
+        composer.layer.cornerRadius = layout.composer.height / 2
+        field.frame = CGRect(
+            x: layout.field.minX - layout.composer.minX,
+            y: 0,
+            width: layout.field.width,
+            height: layout.field.height
+        )
+        sendButton.frame = CGRect(
+            x: layout.send.minX - layout.composer.minX,
+            y: layout.send.minY - layout.composer.minY,
+            width: layout.send.width,
+            height: layout.send.height
+        )
+    }
+
+    // MARK: Installing
+
+    private func installText() {
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.alwaysBounceVertical = true
+        textView.textContainerInset = .zero
+        textView.textContainer.lineFragmentPadding = 0
+        textView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        textView.textColor = UIColor(Palette.text)
+        textView.backgroundColor = .clear
+        textView.accessibilityLabel = address
+        view.addSubview(textView)
+    }
+
+    private func installKeys() {
+        keysScroll.showsHorizontalScrollIndicator = false
+        keysScroll.alwaysBounceHorizontal = false
+        view.addSubview(keysScroll)
+        keyButtons = Self.keys.map { key in
+            let button = UIButton(type: .system)
+            button.setTitle(key.title, for: .normal)
+            button.setTitleColor(UIColor(Palette.text), for: .normal)
+            button.setTitleColor(UIColor(Palette.textSecondary), for: .disabled)
+            button.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+            button.backgroundColor = UIColor(Palette.inputBackground)
+            button.layer.cornerRadius = TerminalScreenLayout.Metrics.keyRowHeight / 4
+            button.accessibilityLabel = key.label
+            button.addAction(UIAction { [weak self] _ in self?.press(key.key) }, for: .touchUpInside)
+            keysScroll.addSubview(button)
+            return button
+        }
+    }
+
+    private func installComposer() {
+        composer.backgroundColor = UIColor(Palette.inputBackground)
+        composer.layer.cornerRadius = TerminalScreenLayout.Metrics.composerHeight / 2
+        view.addSubview(composer)
+
+        field.placeholder = Strings.TerminalScreen.placeholder
+        field.backgroundColor = .clear
+        field.borderStyle = .none
+        field.font = .systemFont(ofSize: 15)
+        field.textColor = UIColor(Palette.inputText)
+        field.returnKeyType = .send
+        field.enablesReturnKeyAutomatically = true
+        field.delegate = self
+        field.addTarget(self, action: #selector(fieldChanged), for: .editingChanged)
+        composer.addSubview(field)
+
+        sendButton.setImage(UIImage(
+            systemName: "arrow.up.circle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .semibold)
+        ), for: .normal)
+        sendButton.tintColor = UIColor(Palette.roundButtonFill)
+        sendButton.accessibilityLabel = Strings.TerminalScreen.send
+        sendButton.addAction(UIAction { [weak self] _ in self?.sendTapped() }, for: .touchUpInside)
+        composer.addSubview(sendButton)
+        updateControls()
+    }
+
+    private func installKeyboardTracker() {
+        keyboardTracker.isHidden = true
+        keyboardTracker.isUserInteractionEnabled = false
+        keyboardTracker.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(keyboardTracker)
+        view.keyboardLayoutGuide.followsUndockedKeyboard = false
+        // The text and the composer are padded from the safe area by the
+        // layout; with a keyboard up, its own frame is the foot.
+        view.keyboardLayoutGuide.usesBottomSafeArea = false
+        NSLayoutConstraint.activate([
+            keyboardTracker.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboardTracker.widthAnchor.constraint(equalToConstant: 1),
+            keyboardTracker.topAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            keyboardTracker.heightAnchor.constraint(equalToConstant: 1),
+        ])
+    }
+
+    // MARK: Following
+
+    /// The machine's own snapshot, read only while this screen is on screen
+    /// and the app is in front.
+    private lazy var feed = VisibleFeed<MachineScreenContent> { [weak self] content in
+        guard let self, self.context.account.session === self.session else { return false }
+        self.apply(row: content.model?.terminals.first { $0.address == self.address })
+        return true
+    }
+
+    private func startFollowing() {
+        guard appeared, UIApplication.shared.applicationState == .active else { return }
+        feed.start { session.machineDetails.snapshots(machineId: machineId) }
+        read()
+    }
+
+    private func stopFollowing() {
+        feed.stop()
+        readTimer?.invalidate()
+        readTimer = nil
+    }
+
+    @objc private func appResignedActive() {
+        stopFollowing()
+    }
+
+    @objc private func appBecameActive() {
+        startFollowing()
+    }
+
+    /// A row changed: read again when its turn or its state word did, and say
+    /// so when the terminal is gone.
+    private func apply(row next: MachineTerminal?) {
+        let wasGone = sawRow && row == nil
+        row = next
+        if next != nil { sawRow = true }
+        let gone = sawRow && next == nil
+        if gone != wasGone { updateControls() }
+        guard let next else { return }
+        if readTurn == nil || next.turn != readTurn || next.word != readWord {
+            read()
+        }
+    }
+
+    // MARK: Reading
+
+    private func read() {
+        guard appeared else { return }
+        if reading {
+            readAgain = true
+            return
+        }
+        reading = true
+        let actions = session.detailActions
+        let machineId = machineId
+        let address = address
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let read = try await actions.readTerminal(machineId: machineId, address: address)
+                self.reading = false
+                self.readTurn = self.row?.turn
+                self.readWord = self.row?.word
+                self.show(read.text)
+            } catch {
+                self.reading = false
+                // A failure is content a person can read, not an alert that
+                // interrupts one: the text view says what ails it.
+                let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.readFailed
+                self.show("\(Strings.TerminalScreen.readFailed)\n\n\(words)")
+            }
+            if self.readAgain {
+                self.readAgain = false
+                self.read()
+            }
+        }
+    }
+
+    /// Replaces the screen's text, keeping the person's place unless they
+    /// were at the bottom — a follower stays at the bottom.
+    private func show(_ text: String) {
+        let wasAtBottom = textView.text.isEmpty
+            || textView.contentOffset.y >= textView.contentSize.height - textView.bounds.height - 24
+        let offset = textView.contentOffset
+        textView.text = text
+        if wasAtBottom {
+            scrollToBottom()
+        } else {
+            textView.contentOffset = offset
+        }
+    }
+
+    private func scrollToBottom() {
+        let height = textView.contentSize.height
+        textView.contentOffset = CGPoint(x: 0, y: max(0, height - textView.bounds.height))
+    }
+
+    private func readSoon() {
+        readTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.readTimer = nil
+                self?.read()
+            }
+        }
+        timer.tolerance = 0.1
+        readTimer = timer
+    }
+
+    // MARK: Acting
+
+    private var gone: Bool { sawRow && row == nil }
+
+    private func updateControls() {
+        let ended = gone
+        field.isEnabled = !ended && !sending
+        if ended {
+            field.placeholder = Strings.TerminalScreen.ended
+        } else {
+            field.placeholder = Strings.TerminalScreen.placeholder
+        }
+        for button in keyButtons { button.isEnabled = !ended && !sending }
+        sendButton.isEnabled = !ended && !sending && !(field.text ?? "").isEmpty
+        sendButton.tintColor = UIColor(sendButton.isEnabled ? Palette.roundButtonFill : Palette.textSecondary)
+    }
+
+    @objc private func fieldChanged() {
+        updateControls()
+    }
+
+    private func sendTapped() {
+        send(field.text ?? "", force: false)
+    }
+
+    private func send(_ text: String, force: Bool) {
+        guard !text.isEmpty, !sending, !gone else { return }
+        sending = true
+        updateControls()
+        let actions = session.detailActions
+        let machineId = machineId
+        let address = address
+        let working = row?.word == "working"
+        Task { @MainActor [weak self] in
+            do {
+                _ = try await actions.sendToTerminal(machineId: machineId, address: address, text: text, force: force)
+                guard let self else { return }
+                self.sending = false
+                // Clear only what was sent; the person may have typed on.
+                if self.field.text == text { self.field.text = "" }
+                self.updateControls()
+                self.readSoon()
+            } catch {
+                guard let self else { return }
+                self.sending = false
+                self.updateControls()
+                let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.sendFailed
+                // The daemon refuses a *working* terminal, and only that
+                // refusal is the person's to overrule. The row can be a
+                // heartbeat behind, so the daemon's own words count too.
+                if !force, working || words.contains("is working") {
+                    let again = await Alerts.confirm(
+                        Strings.TerminalScreen.sendAnywayTitle, words,
+                        confirmTitle: Strings.TerminalScreen.sendAnyway, on: self
+                    )
+                    if again { self.send(text, force: true) }
+                } else {
+                    Alerts.show(Strings.TerminalScreen.sendFailed, words, on: self)
+                }
+            }
+        }
+    }
+
+    private func press(_ key: String) {
+        guard !sending, !gone else { return }
+        sending = true
+        updateControls()
+        let actions = session.detailActions
+        let machineId = machineId
+        let address = address
+        Task { @MainActor [weak self] in
+            do {
+                _ = try await actions.pressTerminalKeys(machineId: machineId, address: address, keys: [key])
+                guard let self else { return }
+                self.sending = false
+                self.updateControls()
+                self.readSoon()
+            } catch {
+                guard let self else { return }
+                self.sending = false
+                self.updateControls()
+                let words = (error as? SessionDetailActions.Failure)?.message ?? Strings.TerminalScreen.keysFailed
+                Alerts.show(Strings.TerminalScreen.keysFailed, words, on: self)
+            }
+        }
+    }
+}
+
+extension TerminalViewController: UITextFieldDelegate {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        sendTapped()
+        return false
+    }
+}
+#endif
