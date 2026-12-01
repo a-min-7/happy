@@ -1315,7 +1315,8 @@ export async function startDaemon(): Promise<void> {
     // is connected; the app's model picker reads them from here. A gateway
     // that cannot be asked changes nothing — the last list stands.
     const publishModels = async (): Promise<void> => {
-      const catalogue = await ccrCatalogue();
+      const catalogue = await ccrCatalogue(0);
+      logger.debug(`[DAEMON RUN] Publishing models: ${catalogue ? `${catalogue.models.length} from the gateway` : 'no catalogue'}`);
       if (!catalogue) return;
       try {
         const publishing = apiMachine.updateDaemonState?.((state: DaemonState | null) => ({
@@ -1330,7 +1331,6 @@ export async function startDaemon(): Promise<void> {
         logger.debug('[DAEMON RUN] Publishing models failed:', error);
       }
     };
-    void publishModels().catch((error) => logger.debug('[DAEMON RUN] Publishing models failed:', error));
 
     // Capture the bundled CLI's mtime at startup so the heartbeat can detect
     // when npm replaces `dist/index.mjs` on disk (= the user ran `npm i -g happy`).
@@ -1385,6 +1385,15 @@ export async function startDaemon(): Promise<void> {
 
     // Connect to server
     apiMachine.connect();
+
+    // The catalogue goes out with the machine state once there is a machine
+    // to publish it on. A socket or gateway that is not ready yet costs one
+    // cached retry a minute.
+    void publishModels().catch((error) => logger.debug('[DAEMON RUN] Publishing models failed:', error));
+    const modelsInterval = setInterval(() => {
+      void publishModels().catch((error) => logger.debug('[DAEMON RUN] Publishing models failed:', error));
+    }, 60_000);
+    modelsInterval.unref?.();
 
     // Every 60 seconds:
     // 1. Prune stale sessions
