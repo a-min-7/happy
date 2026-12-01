@@ -71,6 +71,19 @@ public struct MachineActions: Sendable {
         try opsDecode(await call(machineId: machineId, method: "stop-daemon", params: .object([:])))
     }
 
+    /// Marks terminals as looked at: one `herdr.seen` batch on the daemon,
+    /// which owns the core connection. Returns how many labels it wrote, or
+    /// nil when the call never reached it — a failure is the row staying lit,
+    /// never something a person must dismiss.
+    public func machineMarkTerminalsSeen(machineId: String, rows: [TerminalSeen]) async -> Int? {
+        guard !rows.isEmpty else { return 0 }
+        do {
+            let result = try await call(machineId: machineId, method: "terminal-seen", params: TerminalSeen.payload(rows))
+            guard let applied = result["applied"]?.numberValue, applied.isFinite, applied >= 0, applied < Double(Int.max) else { return 0 }
+            return Int(applied)
+        } catch { return nil }
+    }
+
     /// Ports ops.ts machineDelete.
     public func machineDelete(machineId: String) async -> MachineOperationResult {
         do {
