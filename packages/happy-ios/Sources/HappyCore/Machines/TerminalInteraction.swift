@@ -6,13 +6,20 @@ import HappyWire
 /// — and the request names that terminal, so a chat can open it instead of
 /// offering buttons that would answer something nobody asked.
 public enum TerminalBlocked {
-    /// The daemon's id for the request (`terminalBlocked.ts`).
+    /// The daemon's id for the request (`terminalBlocked.ts`). Each blocked
+    /// episode gets an id of its own — `herdr:terminal-blocked:<ms>` — so a
+    /// prompt answered once cannot hide the next one.
     public static let requestId = "herdr:terminal-blocked"
+
+    /// Whether `id` is that request: the bare prefix or an episode of it.
+    public static func isRequest(_ id: String) -> Bool {
+        id == requestId || id.hasPrefix("\(requestId):")
+    }
 
     /// The terminal the request names, when this permission is that request;
     /// nil for every real permission, and for a daemon that does not say.
     public static func address(id: String, input: JSONValue) -> String? {
-        guard id == requestId else { return nil }
+        guard isRequest(id) else { return nil }
         let value = input["terminal"]?.stringValue
         return value?.isEmpty == false ? value : nil
     }

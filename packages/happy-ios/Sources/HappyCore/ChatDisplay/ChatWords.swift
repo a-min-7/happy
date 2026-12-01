@@ -107,6 +107,12 @@ public struct ChatWords: Equatable, Sendable {
     /// markdown.mermaidRenderFailed (components/markdown/MermaidRenderer.tsx 65)
     public var mermaidRenderFailed: String { word("markdown.mermaidRenderFailed", "Failed to render mermaid diagram") }
 
+    // MARK: The daemon's own requests
+
+    /// native.terminal.openButton — this app's words, beside happy-app's: the
+    /// chat's answer to a session waiting in its terminal is not a decision.
+    public var openTerminal: String { word("native.terminal.openButton", "Open the terminal") }
+
     // MARK: Tools (components/tools)
 
     /// toolView.input (ToolView.tsx 296, views/BashViewFull.tsx 36)

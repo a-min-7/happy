@@ -77,6 +77,11 @@ extension ChatRowRenderer {
     /// it or while a decision needs it (`ChatToolPresentation`).
     static func toolCall(_ message: ToolCallMessage, expanded: Bool, busy: PermissionButton.Kind?, views: ChatToolViews, width: CGFloat, style: ChatRowStyle) -> ChatRowPlan {
         let tool = message.tool
+        // The daemon's "waiting in its terminal" note is a status, not a
+        // tool: once the terminal stops waiting, the row goes with it.
+        if let permission = tool.permission, TerminalBlocked.isRequest(permission.id), permission.status != .pending {
+            return ChatRowPlan(id: message.id, size: CGSize(width: width, height: 0), items: [])
+        }
         let text = style.text
         let environment = text.environment
         let context = ToolContext(root: style.root, flavor: style.flavor, compactMode: style.compactTools)
@@ -718,7 +723,8 @@ extension ChatRowRenderer {
         // "Waiting in its terminal" is not a decision: the daemon offers
         // nothing to allow, and the answer is in the terminal the request
         // names. One button opens it, in the footer the buttons would use.
-        if let address = TerminalBlocked.address(id: permission.id, input: tool.input) {
+        if permission.status == .pending,
+           let address = TerminalBlocked.address(id: permission.id, input: tool.input) {
             return openTerminalFooter(address, text: text)
         }
         let buttons = ChatPermissionButtons.buttons(permission, toolName: tool.name, toolInput: tool.input, flavor: flavor)
@@ -768,7 +774,7 @@ extension ChatRowRenderer {
     /// action. It answers nothing — it goes to where the answer is.
     private static func openTerminalFooter(_ address: String, text: ChatRowText) -> ChatPiece {
         let label = ChatTextStyles.permissionButton.string(
-            Strings.TerminalScreen.openButton, color: Palette.text, lineBreakMode: .byTruncatingTail, in: text.environment)
+            text.words.openTerminal, color: Palette.text, lineBreakMode: .byTruncatingTail, in: text.environment)
         let measured = MeasuredText(label, maxLines: 2)
         func layout(_ width: CGFloat) -> PermissionFooterLayout {
             PermissionFooterLayout(width: width, labels: [measured.measurable], maxListHeight: PermissionFooterLayout.Metrics.maxListHeight)

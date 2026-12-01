@@ -13,13 +13,24 @@
  * is in the terminal. `arguments.terminal` carries the address the daemon
  * watches (`HC_TERMINAL_ID`), so a client that has the machine — the session's
  * own metadata names it — can open that terminal instead of offering buttons.
+ *
+ * Each blocked episode has an id of its own (`herdr:terminal-blocked:<ms>`).
+ * A client keys a request by its id, so reusing one id for every prompt would
+ * make the second prompt invisible once the first was answered; and a request
+ * that simply vanished is never reprocessed, so clearing moves it to
+ * `completedRequests` as canceled — the shape clients already reconcile.
  */
 
-/** Deliberately not a tool name: nothing dispatches on it. */
+/** The prefix of the request's ids: one per blocked episode. */
 export const TERMINAL_BLOCKED_REQUEST = 'herdr:terminal-blocked';
 
 export interface AgentStateWithRequests {
     requests?: Record<string, { tool: string; arguments: unknown; createdAt: number }>;
+    completedRequests?: Record<string, unknown>;
+}
+
+function isBlockedRequest(id: string): boolean {
+    return id === TERMINAL_BLOCKED_REQUEST || id.startsWith(`${TERMINAL_BLOCKED_REQUEST}:`);
 }
 
 export function applyTerminalBlocked<State extends AgentStateWithRequests>(
@@ -29,13 +40,28 @@ export function applyTerminalBlocked<State extends AgentStateWithRequests>(
     terminal?: string,
 ): State {
     const requests = { ...(state.requests ?? {}) };
+    const activeId = Object.keys(requests).find(isBlockedRequest);
+
     if (!blocked) {
-        if (!(TERMINAL_BLOCKED_REQUEST in requests)) return state;
-        delete requests[TERMINAL_BLOCKED_REQUEST];
+        if (!activeId) return state;
+        const existing = requests[activeId];
+        delete requests[activeId];
+        const completed = { ...(state.completedRequests ?? {}) };
+        completed[activeId] = { ...existing, status: 'canceled', completedAt: now };
+        return { ...state, requests, completedRequests: completed };
+    }
+
+    if (activeId) {
+        const existing = requests[activeId];
+        const arguments_ = (existing.arguments ?? {}) as Record<string, unknown>;
+        if (!terminal || arguments_.terminal === terminal) return state;
+        // A request left over from a previous process may name a terminal
+        // that is not this one's; the phone must not open the wrong one.
+        requests[activeId] = { ...existing, arguments: { ...arguments_, terminal } };
         return { ...state, requests };
     }
-    if (TERMINAL_BLOCKED_REQUEST in requests) return state;
-    requests[TERMINAL_BLOCKED_REQUEST] = {
+
+    requests[`${TERMINAL_BLOCKED_REQUEST}:${now}`] = {
         tool: 'terminal',
         arguments: {
             note: 'This session is waiting in its terminal. Answer there, or switch it to remote to answer from here.',

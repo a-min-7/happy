@@ -127,6 +127,21 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertNotEqual(ChatWords(language: "ja"), .english)
     }
 
+    /// The daemon's own word, which happy-app has no key for: it comes from
+    /// the native sources every catalog carries beside happy-app's.
+    func testTheTerminalWordReadsTheNativeSource() {
+        XCTAssertEqual(ChatWords.english.openTerminal, "Open the terminal")
+        for language in AppLanguage.supported.map(\.code) where language != "en" {
+            let catalog = TranslationCatalog.catalog(for: language)
+            let word = ChatWords(language: language).openTerminal
+            XCTAssertEqual(word, catalog("native.terminal.openButton"), language)
+            XCTAssertNotEqual(word, "Open the terminal", language)
+        }
+        // Decoded with the catalog in setUp, so a row planning off the main
+        // thread reads it without touching AppLocalization.
+        XCTAssertEqual(ChatWords(language: "ru").openTerminal, "Открыть терминал")
+    }
+
     func testWordsAreReadFromAnyThread() async {
         let languages = AppLanguage.supported.map(\.code)
         let answers = await withTaskGroup(of: String.self) { group in

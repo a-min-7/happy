@@ -15,7 +15,5 @@ extension Strings {
         static var ended: String { localized("native.terminal.ended", "This terminal is no longer running.") }
         static var sendFailed: String { localized("native.terminal.sendFailed", "The text did not go in.") }
         static var keysFailed: String { localized("native.terminal.keysFailed", "The key did not go in.") }
-        /// The chat's request for a session waiting in its terminal.
-        static var openButton: String { localized("native.terminal.openButton", "Open the terminal") }
     }
 }
