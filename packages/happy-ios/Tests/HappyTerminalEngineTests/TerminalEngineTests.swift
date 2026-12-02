@@ -98,6 +98,12 @@ final class TerminalEngineTests: XCTestCase {
         XCTAssertEqual(screen.backgroundColor(for: style), screen.foreground)
     }
 
+    func testHyperlinksAreSkippedRatherThanShown() throws {
+        let engine = try TerminalEngine(cols: 30, rows: 2)
+        engine.write(Array("\u{1B}]8;;https://example.com\u{1B}\\link\u{1B}]8;;\u{1B}\\ after".utf8))
+        XCTAssertEqual(try engine.styledScreen().text, "link after")
+    }
+
     /// The formatter normalises colours; the parser is still tested on the
     /// colon-spelled form with an empty colourspace, should one arrive.
     func testTheParserReadsAnEmptyColorspaceTrueColour() {
@@ -118,19 +124,24 @@ final class TerminalEngineTests: XCTestCase {
         first.write(Array("abc".utf8))
         let atEnd = try XCTUnwrap(try first.styledScreen().cursorPlacement(in: try first.styledScreen().text))
         XCTAssertEqual(atEnd.index, 3)
-        XCTAssertTrue(atEnd.insertSpace)
+        XCTAssertEqual(atEnd.spaces, 0)
 
-        let second = try TerminalEngine(cols: 10, rows: 3)
+        let second = try TerminalEngine(cols: 30, rows: 3)
         second.write(Array("ab\r\ncd".utf8))
         let below = try XCTUnwrap(try second.styledScreen().cursorPlacement(in: try second.styledScreen().text))
         XCTAssertEqual(below.index, 6)
-        XCTAssertTrue(below.insertSpace)
+        XCTAssertEqual(below.spaces, 0)
 
         second.write(Array("\u{1B}[1;2H".utf8))
         let screen = try second.styledScreen()
         let midLine = try XCTUnwrap(screen.cursorPlacement(in: screen.text))
+        // A column past the trimmed end pads out to it.
+        second.write(Array("\u{1B}[1;20H".utf8))
+        let far = try XCTUnwrap(try second.styledScreen().cursorPlacement(in: try second.styledScreen().text))
+        XCTAssertEqual(far.index, 2)
+        XCTAssertEqual(far.spaces, 17)
         XCTAssertEqual(midLine.index, 1)
-        XCTAssertFalse(midLine.insertSpace)
+        XCTAssertEqual(midLine.spaces, 0)
     }
 }
 #endif

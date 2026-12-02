@@ -367,6 +367,7 @@ final class TerminalViewController: UIViewController {
         let font = Self.baseFont
         let bold = Self.font(adding: .traitBold)
         let italic = Self.font(adding: .traitItalic)
+        let boldItalic = Self.font(adding: [.traitBold, .traitItalic])
         for run in screen.runs {
             var attributes: [NSAttributedString.Key: Any] = [.font: font]
             let foreground = Self.color(screen.foregroundColor(for: run.style))
@@ -378,8 +379,9 @@ final class TerminalViewController: UIViewController {
             if let background = screen.backgroundColor(for: run.style) {
                 attributes[.backgroundColor] = Self.color(background)
             }
-            if run.style.bold { attributes[.font] = bold }
-            if run.style.italic { attributes[.font] = italic }
+            if run.style.bold, run.style.italic { attributes[.font] = boldItalic }
+            else if run.style.bold { attributes[.font] = bold }
+            else if run.style.italic { attributes[.font] = italic }
             if run.style.underline {
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
             }
@@ -403,11 +405,15 @@ final class TerminalViewController: UIViewController {
             .foregroundColor: Self.color(screen.background),
         ]
         let index = min(placement.index, text.length)
-        if placement.insertSpace {
-            text.insert(NSAttributedString(string: " ", attributes: attributes), at: index)
-        } else if index < text.length {
-            text.addAttributes(attributes, range: NSRange(location: index, length: 1))
+        if placement.spaces > 0 {
+            let padding = NSAttributedString(
+                string: String(repeating: " ", count: placement.spaces),
+                attributes: Self.plainAttributes
+            )
+            text.insert(padding, at: index)
         }
+        let block = min(index + placement.spaces, text.length)
+        text.insert(NSAttributedString(string: " ", attributes: attributes), at: block)
     }
 
     /// The text beneath the screen, in the app's own ink: the read tier's
