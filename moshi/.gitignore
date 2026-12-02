@@ -1,0 +1,15 @@
+# Evidence pictures and local notes: the docs are tracked, the rest is not.
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.mov
+*.mp4
+screenshots/
+# Never commit keys, private or otherwise.
+*.key
+*.pem
+*.p8
+*.p12
+*.mobileprovision
+local/
