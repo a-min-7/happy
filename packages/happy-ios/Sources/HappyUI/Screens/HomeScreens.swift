@@ -46,6 +46,8 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
     private var content: UIViewController?
     /// Sessions or the inbox: home's two tabs, under the bar.
     private let tabs = UISegmentedControl(items: [Strings.Inbox.tabSessions, Strings.Inbox.tabInbox])
+    /// The material the switch sits on, so scrolled rows pass beneath a blur.
+    private let tabsBackdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private var showingInbox: Bool { tabs.selectedSegmentIndex == 1 }
     private lazy var inboxController = InboxViewController(context: context, session: session)
     /// The session the main panel beside home shows, on an iPad.
@@ -93,6 +95,7 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         tabs.setTitleTextAttributes([.foregroundColor: UIColor(Palette.text)], for: .selected)
         tabs.accessibilityIdentifier = "home-tabs"
         tabs.addAction(UIAction { [weak self] _ in self?.tabChanged() }, for: .valueChanged)
+        view.addSubview(tabsBackdrop)
         view.addSubview(tabs)
         minimalBackButton()
         switcher = AccountSwitcher(context: context, controller: self)
@@ -226,16 +229,24 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         followList()
         let room = HomeListRoom(size: view.bounds.size, safeArea: LayoutInsets(view.safeAreaInsets), control: control, standing: standing, kept: room)
         self.room = room
-        let tabPlan = HomeTabsLayout.plan(width: view.bounds.width, room: room)
+        let tabPlan = HomeTabsLayout.plan(
+            width: view.bounds.width,
+            safeArea: LayoutInsets(view.safeAreaInsets),
+            room: room
+        )
         if tabs.frame != tabPlan.frame { tabs.frame = tabPlan.frame }
+        if tabsBackdrop.frame != tabPlan.backdrop { tabsBackdrop.frame = tabPlan.backdrop }
         applyInsets(tabPlan.insets)
         if showingInbox {
-            // The inbox clears the switch as well as the bar.
-            let below = tabPlan.frame.maxY + HomeTabsLayout.Metrics.gap - view.safeAreaInsets.top
-            let extra = UIEdgeInsets(top: max(0, below), left: 0, bottom: 0, right: 0)
+            // The inbox clears the switch above it and the dock below it.
+            let top = tabPlan.frame.maxY + HomeTabsLayout.Metrics.gap - view.safeAreaInsets.top
+            let bottom = tabPlan.insets.listBottom - view.safeAreaInsets.bottom
+            let extra = UIEdgeInsets(top: max(0, top), left: 0, bottom: max(0, bottom), right: 0)
             if inboxController.additionalSafeAreaInsets != extra { inboxController.additionalSafeAreaInsets = extra }
         }
+        view.bringSubviewToFront(tabsBackdrop)
         view.bringSubviewToFront(tabs)
+        if !bottomBar.isHidden { view.bringSubviewToFront(bottomBar) }
     }
 
     /// Sessions or the inbox: one child shows, the other keeps its place so
@@ -245,12 +256,18 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
             addChild(inboxController)
             inboxController.view.frame = view.bounds
             inboxController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.insertSubview(inboxController.view, at: 0)
+            view.insertSubview(inboxController.view, aboveSubview: content?.view ?? view)
             inboxController.didMove(toParent: self)
         }
         inboxController.view.isHidden = !showingInbox
         content?.view.isHidden = showingInbox
-        if showingInbox { view.bringSubviewToFront(inboxController.view) }
+        if showingInbox, let inboxView = inboxController.viewIfLoaded {
+            // Above the list, beneath the switch and the iPad's foot bar.
+            view.insertSubview(inboxView, aboveSubview: content?.view ?? view)
+            view.bringSubviewToFront(tabsBackdrop)
+            view.bringSubviewToFront(tabs)
+            if !bottomBar.isHidden { view.bringSubviewToFront(bottomBar) }
+        }
         updateNavigation(animated: true)
         view.setNeedsLayout()
     }

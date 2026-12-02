@@ -162,7 +162,10 @@ final class InboxViewController: UIViewController {
             }
         }
 
-        let centre = CGPoint(x: bounds.midX, y: bounds.midY - safe.top)
+        // Centred in what the person can see: under the bar and switch, above
+        // the dock — not the view's middle, which those cover.
+        let visible = CGRect(x: 0, y: safe.top, width: bounds.width, height: max(0, bounds.height - safe.top - safe.bottom))
+        let centre = CGPoint(x: visible.midX, y: visible.midY)
         let inset = InboxLayout.Metrics.horizontalInset
         emptyTitle.frame = CGRect(x: inset, y: centre.y - 44, width: bounds.width - 2 * inset, height: 28)
         emptyDetail.frame = CGRect(x: inset + 8, y: centre.y - 8, width: bounds.width - 2 * inset - 16, height: 96)
