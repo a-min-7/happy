@@ -1,0 +1,7 @@
+# Evidence pictures are not source: every image is ignored, this index is kept.
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.mov
+*.mp4
