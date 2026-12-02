@@ -14,9 +14,11 @@ final class LinkOriginTests: XCTestCase {
     }
 
     func testTheForkLinksTheLegalTextsItCarries() {
+        // PRIVACY.md is the repository's own policy; the terms are the copy
+        // it carries, since it has none.
         XCTAssertEqual(
             Strings.Links.privacy(.fork).absoluteString,
-            "https://github.com/a-min-7/happy/blob/main/docs/legal/privacy.md"
+            "https://github.com/a-min-7/happy/blob/main/PRIVACY.md"
         )
         XCTAssertEqual(
             Strings.Links.terms(.fork).absoluteString,
