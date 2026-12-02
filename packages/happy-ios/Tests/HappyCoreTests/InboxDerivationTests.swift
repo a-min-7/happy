@@ -102,6 +102,21 @@ final class InboxDerivationTests: XCTestCase {
         XCTAssertTrue(rows(InboxDerivation.derive(sessions([], machines: [caughtUp]), now: now)).isEmpty)
     }
 
+    func testAnUnreadReplySurvivesTheNextTurnStarting() {
+        let thinking = LegacyHomeFixtures.session(
+            "s-think", machine: "m1", path: "/work/t", active: true, at: now, thinking: true, unread: true
+        )
+        let inbox = InboxDerivation.derive(sessions([thinking], machines: [machine("m1", name: "Mac")]), now: now)
+        XCTAssertEqual(rows(inbox).map(\.reason), [.unread])
+    }
+
+    func testAWorkingTerminalNobodyIsKnownToHaveSeenIsHere() {
+        let fresh = machine("m1", name: "Mac", terminals: [
+            terminal("t1", word: "working", turn: 0, seen: nil, since: now),
+        ])
+        XCTAssertEqual(rows(InboxDerivation.derive(sessions([], machines: [fresh]), now: now)).map(\.reason), [.working])
+    }
+
     func testAnInactiveOrArchivedSessionIsNotInTheInbox() {
         let gone = LegacyHomeFixtures.session("s-gone", machine: "m1", path: "/work/g", active: false, at: now, unread: true)
         let thinking = LegacyHomeFixtures.session("s-think", machine: "m1", path: "/work/t", active: true, at: now, thinking: true)
@@ -114,6 +129,7 @@ final class InboxDerivationTests: XCTestCase {
         let inbox = InboxDerivation.derive(sessions([loose], machines: []), now: now)
         XCTAssertEqual(inbox.count, 1)
         XCTAssertNil(inbox[0].machineId)
+        XCTAssertEqual(inbox[0].machineName, "Unknown machine")
         XCTAssertEqual(inbox[0].items.map(\.reason), [.unread])
     }
 

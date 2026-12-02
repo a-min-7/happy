@@ -75,7 +75,7 @@ final class InboxViewController: UIViewController {
                 let derived = await Task.detached(priority: .userInitiated) {
                     InboxDerivation.derive(snapshot, now: now)
                 }.value
-                guard let self, !Task.isCancelled else { return }
+                guard let self, !Task.isCancelled, derived != self.sections else { return }
                 self.sections = derived
                 self.rebuild()
             }
@@ -151,9 +151,9 @@ final class InboxViewController: UIViewController {
         var row = 0
         for section in sections where !section.items.isEmpty {
             if header < headerViews.count {
-                let frame = plan.headers[header]
-                headerViews[header].frame = frame.insetBy(dx: InboxLayout.Metrics.horizontalInset, dy: 0)
-                    .offsetBy(dx: 0, dy: InboxLayout.Metrics.topInset)
+                // The plan already carries the list's top inset.
+                headerViews[header].frame = plan.headers[header]
+                    .insetBy(dx: InboxLayout.Metrics.horizontalInset, dy: 0)
                 header += 1
             }
             for _ in section.items where row < rowViews.count {
