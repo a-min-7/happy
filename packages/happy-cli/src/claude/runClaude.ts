@@ -44,6 +44,7 @@ import { watchTerminalState } from '@/herdr/watch';
 import { applyTerminalBlocked } from '@/herdr/terminalBlocked';
 import { join } from 'node:path';
 import { RawJSONLinesSchema, type RawJSONLines } from './types';
+import { publishModelCatalogue } from './modelCatalogue';
 
 /** JavaScript runtime to use for spawning Claude Code */
 export type JsRuntime = 'node' | 'bun'
@@ -308,6 +309,12 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             currentModelCode: configuredModel,
         }));
     }
+
+    // The chat's picker offers the machine's gateway catalogue rather than
+    // the app's shipped aliases. Beside the session, never before its first
+    // turn: a gateway that is slow to answer costs the picker its list, not
+    // the person their session.
+    void publishModelCatalogue(session);
 
     // Fork backfill: when this Happy session was just spawned as a fork
     // of another (HAPPY_FORK_CLAUDE_SESSION_ID is set by the daemon at

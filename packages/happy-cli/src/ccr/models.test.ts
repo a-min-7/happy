@@ -4,7 +4,7 @@
  * pins it), and nothing invented when the gateway cannot be asked.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_MODEL, ccrCatalogue, fetchCcrCatalogue, gatewayToken, gatewayUrl, resetCcrCache } from './models';
+import { catalogueMetadata, DEFAULT_MODEL, ccrCatalogue, fetchCcrCatalogue, gatewayToken, gatewayUrl, resetCcrCache } from './models';
 
 function body(ids: string[]): Response {
     return new Response(JSON.stringify({ object: 'list', data: ids.map((id) => ({ id, object: 'model' })) }), {
@@ -12,6 +12,26 @@ function body(ids: string[]): Response {
         headers: { 'content-type': 'application/json' },
     });
 }
+
+describe('catalogueMetadata', () => {
+    it('is the session metadata the app’s picker reads: code, short value, provider', () => {
+        expect(catalogueMetadata([
+            { id: 'wangfu/Qwen3.6-35B-A3B-oQ4-mtp', provider: 'wangfu' },
+            { id: 'solo', provider: 'other' },
+        ])).toEqual([
+            { code: 'wangfu/Qwen3.6-35B-A3B-oQ4-mtp', value: 'Qwen3.6-35B-A3B-oQ4-mtp', description: 'wangfu' },
+            { code: 'solo', value: 'solo' },
+        ]);
+    });
+
+    it('keeps the catalogue’s order and every id whole', () => {
+        const rows = catalogueMetadata([
+            { id: 'b/two', provider: 'b' },
+            { id: 'a/one', provider: 'a' },
+        ]);
+        expect(rows.map((row) => row.code)).toEqual(['b/two', 'a/one']);
+    });
+});
 
 describe('gatewayUrl', () => {
     afterEach(() => vi.unstubAllEnvs());

@@ -278,6 +278,21 @@ final class ModelModeOptionsTests: XCTestCase {
         ])
     }
 
+    /// The CLI publishes its gateway catalogue with provider-prefixed ids; the
+    /// chat's menu groups those the way the new-session picker does.
+    func testGatewayMetadataModelsKeepTheirProviderForGrouping() {
+        let metadata = json(#"""
+        { "models": [
+            { "code": "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "value": "Qwen3.6-35B-A3B-oQ4-mtp", "description": "wangfu" },
+            { "code": "solo", "value": "solo" } ] }
+        """#)
+        let models = Options.availableModels(flavor: "claude", metadata: metadata)
+        XCTAssertEqual(models.map(\.key), ["wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "solo"])
+        XCTAssertEqual(models.first?.providerId, "wangfu")
+        XCTAssertNil(models.last?.providerId)
+        XCTAssertEqual(Options.groupByProvider(models).map(\.key), ["wangfu", "__models__"])
+    }
+
     func testCodexMetadataModelsGetADefaultRow() {
         let metadata = json(#"{ "models": [{ "code": "gpt-5.4", "value": "gpt-5.4", "description": "Latest" }] }"#)
         XCTAssertEqual(Options.availableModels(flavor: "codex", metadata: metadata), [
