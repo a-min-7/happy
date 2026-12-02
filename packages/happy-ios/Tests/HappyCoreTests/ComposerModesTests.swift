@@ -331,6 +331,38 @@ final class ModelModeOptionsTests: XCTestCase {
         XCTAssertEqual(Options.groupByProvider(models).first?.key, "wangfu")
     }
 
+    /// The same fallback through the composer's own path, so dropping the
+    /// catalogue from `ComposerModes` fails here.
+    func testTheComposerOffersTheMachinesCatalogueWhenTheSessionPublishesNone() {
+        let catalogue = ModelCatalogue(models: [
+            ModeOption(key: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", name: "Qwen3.6-35B-A3B-oQ4-mtp", providerId: "wangfu", providerName: "wangfu"),
+        ])
+        let modes = ComposerModes(
+            metadata: json(#"{ "flavor": "claude", "path": "/w" }"#),
+            picks: ComposerPicks(modelMode: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp"),
+            agentDefaultOverrides: [:],
+            catalogue: catalogue
+        )
+        XCTAssertEqual(modes.availableModels.map(\.key), ["wangfu/Qwen3.6-35B-A3B-oQ4-mtp"])
+        XCTAssertEqual(modes.modelMode?.key, "wangfu/Qwen3.6-35B-A3B-oQ4-mtp")
+    }
+
+    /// A session that published `[]` (a host with no gateway) keeps the
+    /// app's own list: its turns do not route through the machine catalogue.
+    func testAnExplicitlyEmptyPublishedListBlocksTheMachinesCatalogue() {
+        let catalogue = ModelCatalogue(models: [
+            ModeOption(key: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", name: "Qwen3.6-35B-A3B-oQ4-mtp", providerId: "wangfu", providerName: "wangfu"),
+        ])
+        let modes = ComposerModes(
+            metadata: json(#"{ "flavor": "claude", "path": "/w", "models": [] }"#),
+            picks: ComposerPicks(),
+            agentDefaultOverrides: [:],
+            catalogue: catalogue
+        )
+        XCTAssertFalse(modes.availableModels.isEmpty)
+        XCTAssertFalse(modes.availableModels.contains { $0.key == "wangfu/Qwen3.6-35B-A3B-oQ4-mtp" })
+    }
+
     func testCodexMetadataModelsGetADefaultRow() {
         let metadata = json(#"{ "models": [{ "code": "gpt-5.4", "value": "gpt-5.4", "description": "Latest" }] }"#)
         XCTAssertEqual(Options.availableModels(flavor: "codex", metadata: metadata), [

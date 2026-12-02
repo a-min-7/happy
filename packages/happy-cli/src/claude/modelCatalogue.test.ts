@@ -80,19 +80,27 @@ describe('publishModelCatalogue', () => {
         expect(writes()).toBeNull();
     });
 
-    it('clears a list from an earlier host when this one has no gateway', async () => {
+    it('says it offers no models when this host has no gateway', async () => {
         const { session, writes } = sessionWith({
             models: [{ code: 'a/one', value: 'one', description: 'a' }],
         });
         await publishModelCatalogue(session, { ANTHROPIC_BASE_URL: '' } as NodeJS.ProcessEnv);
-        expect(writes()?.models).toBeUndefined();
+        // `[]`, not an absent key: the app falls back to its machine's
+        // catalogue on absence, and this session routes through no gateway.
+        expect(writes()?.models).toEqual([]);
         expect(mockFetchCcrCatalogue).not.toHaveBeenCalled();
     });
 
-    it('writes nothing on a gateway-less host that lists no models', async () => {
+    it('writes once on a gateway-less host, then leaves it alone', async () => {
         const { session, writes } = sessionWith({});
         await publishModelCatalogue(session, {} as NodeJS.ProcessEnv);
-        expect(writes()).toBeNull();
+        expect(writes()?.models).toEqual([]);
+        const applied = writes();
+        // A second run over the same metadata changes nothing.
+        const again = sessionWith({ models: [] });
+        await publishModelCatalogue(again.session, {} as NodeJS.ProcessEnv);
+        expect(again.writes()).toBeNull();
+        expect(applied?.models).toEqual([]);
     });
 
     it('leaves a list that already matches when another writer set it first', async () => {
