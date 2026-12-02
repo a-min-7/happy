@@ -97,7 +97,7 @@ public enum Strings {
         (Onboarding.helpDiscord, URL(string: "https://discord.gg/fX9WBAhyfD")!),
         (Onboarding.helpBra1nDump, URL(string: "https://x.com/bra1n_dump")!),
         (Onboarding.helpEx3ndr, URL(string: "https://x.com/Ex3NDR")!),
-        (Onboarding.helpIssues, URL(string: "https://github.com/slopus/happy/issues")!),
+        (Onboarding.helpIssues, Links.issues()),
     ]
 
     public enum Troubleshoot {
@@ -185,10 +185,17 @@ public enum Strings {
             /// The Info.plist key a build sets to `fork`; absent is upstream.
             public static let infoPlistKey = "HappyLinkOrigin"
 
+            /// The origin an Info.plist's keys name, or nil when it names
+            /// none this code knows. Split from `current` so a test can feed
+            /// a plist through it without a bundle.
+            public init?(info: [String: Any]) {
+                guard let raw = info[Self.infoPlistKey] as? String,
+                      let origin = Origin(rawValue: raw) else { return nil }
+                self = origin
+            }
+
             public static func current(in bundle: Bundle = .main) -> Origin {
-                guard let raw = bundle.object(forInfoDictionaryKey: infoPlistKey) as? String,
-                      let origin = Origin(rawValue: raw) else { return .upstream }
-                return origin
+                Origin(info: bundle.infoDictionary ?? [:]) ?? .upstream
             }
         }
 
@@ -228,9 +235,15 @@ public enum Strings {
         public static let eula = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
         /// A legal document this repository carries: `docs/legal/<name>.md`
-        /// on the fork's main branch.
+        /// on the fork's main branch. Follows the fork's repository, so a
+        /// rename moves the document with it.
         private static func legalDocument(_ name: String) -> URL {
-            URL(string: "https://github.com/a-min-7/happy/blob/main/docs/legal/\(name).md")!
+            github(.fork)
+                .appendingPathComponent("blob")
+                .appendingPathComponent("main")
+                .appendingPathComponent("docs")
+                .appendingPathComponent("legal")
+                .appendingPathComponent("\(name).md")
         }
     }
 
