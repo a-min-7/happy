@@ -69,6 +69,3 @@ happy-workspaces/
 
 .context/
 .happy-tmp/
-
-# device-test screenshots (local only)
-screenshots/

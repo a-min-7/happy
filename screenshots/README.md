@@ -1,0 +1,12 @@
+# Device-run screenshots
+
+Pictures from on-device UI runs, kept as the evidence a change was judged
+on. The images are ignored (see `.gitignore` here); this index is tracked,
+one row per run, `<date>/<run>/NN-what.png` on disk.
+
+| Date | Run | Shows | Change |
+| --- | --- | --- | --- |
+| 2026-12-02 | `terminal-live` | a terminal screen following a live shell, and a line typed on the phone arriving in it | #25 |
+| 2026-12-02 | `chat-switch` | a chat offering the gateway's model catalogue, the menu's provider sections, and the answer from the picked model | #26 |
+| 2026-12-02 | `old-chat-catalogue` | a session started before the catalogue existed now offering it | #27 |
+| 2026-12-02 | `old-chat-switch` | that old session switching models without a restart, with the menu scrolled top and bottom | #27 |
