@@ -137,9 +137,14 @@ final class InboxViewController: UIViewController {
         let safe = view.safeAreaInsets
         // The bar is transparent and the screen sits under it: the list's
         // top is kept clear by an inset, not by moving its content.
+        // The list clears the bar and switch above it and the dock below.
         if scroll.contentInset.top != safe.top {
             scroll.contentInset.top = safe.top
             scroll.verticalScrollIndicatorInsets.top = safe.top
+        }
+        if scroll.contentInset.bottom != safe.bottom {
+            scroll.contentInset.bottom = safe.bottom
+            scroll.verticalScrollIndicatorInsets.bottom = safe.bottom
         }
         scroll.frame = bounds
         let width = bounds.width
