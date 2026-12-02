@@ -85,6 +85,34 @@ function toModels(body: unknown): CcrModel[] {
     return models;
 }
 
+/** One row of the session metadata's `models`, as the app's picker reads it. */
+export interface CatalogueModelRow {
+    /** The id a spawn or a message asks for: `wangfu/Qwen3.6-35B-A3B-oQ4-mtp`. */
+    code: string;
+    /** What the picker shows: the id without its provider prefix. */
+    value: string;
+    /** The provider section the app groups it under. */
+    description?: string;
+}
+
+/**
+ * The catalogue as `metadata.models`, the shape every Happy client already
+ * reads for a session's own model list (the ACP agents publish the same
+ * rows). Writing it into the session's metadata is what lets the chat's
+ * picker offer the gateway's models, not only the app's shipped aliases.
+ */
+export function catalogueMetadata(models: CcrModel[]): CatalogueModelRow[] {
+    return models.map((model) => {
+        const slash = model.id.indexOf('/');
+        const row: CatalogueModelRow = {
+            code: model.id,
+            value: slash > 0 ? model.id.slice(slash + 1) : model.id,
+        };
+        if (model.provider !== 'other') row.description = model.provider;
+        return row;
+    });
+}
+
 /**
  * Reads the catalogue now. `null` when there is no gateway to ask, no key to
  * ask with, or the gateway does not answer — the caller keeps what it had.
