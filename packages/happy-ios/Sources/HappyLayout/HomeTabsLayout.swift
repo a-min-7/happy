@@ -22,23 +22,35 @@ public enum HomeTabsLayout {
 
     public struct Plan: Equatable, Sendable {
         public var frame: CGRect
+        /// The material behind the switch, from the chrome's foot to the
+        /// switch's own: scrolled rows pass under a blur, not under the text.
+        public var backdrop: CGRect
         public var insets: HomeContentInsets
     }
 
     /// `room` is the list's room without tabs; the plan moves its top down by
     /// the switch's band and keeps its bottom.
-    public static func plan(width: CGFloat, room: HomeListRoom) -> Plan {
+    public static func plan(width: CGFloat, safeArea: LayoutInsets, room: HomeListRoom) -> Plan {
         var insets = room.insets
+        // Inside a notch or the rounded edge, in landscape too.
+        let left = safeArea.left + Metrics.horizontalInset
+        let right = safeArea.right + Metrics.horizontalInset
         let top = insets.chromeTop + Metrics.top
         let frame = CGRect(
-            x: Metrics.horizontalInset,
+            x: left,
             y: top,
-            width: max(0, width - 2 * Metrics.horizontalInset),
+            width: max(0, width - left - right),
             height: Metrics.height
+        )
+        let backdrop = CGRect(
+            x: 0,
+            y: insets.chromeTop,
+            width: width,
+            height: frame.maxY + Metrics.gap - insets.chromeTop
         )
         insets.chromeTop = frame.maxY + Metrics.gap
         // Content never starts above the switch's foot.
         insets.contentTop = max(insets.contentTop, insets.chromeTop + HomeHeaderLayout.Metrics.contentGap)
-        return Plan(frame: frame, insets: insets)
+        return Plan(frame: frame, backdrop: backdrop, insets: insets)
     }
 }
