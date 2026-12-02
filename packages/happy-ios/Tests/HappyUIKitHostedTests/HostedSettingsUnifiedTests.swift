@@ -270,7 +270,7 @@ final class HostedSettingsUnifiedTests: XCTestCase {
         XCTAssertEqual(opened, [SupportUsViewController.manageSubscriptionsURL])
         page.tapRow("support-github")
         _ = try await until { opened.count == 2 }
-        XCTAssertEqual(opened, [SupportUsViewController.manageSubscriptionsURL, Strings.Links.github])
+        XCTAssertEqual(opened, [SupportUsViewController.manageSubscriptionsURL, Strings.Links.github()])
 
         try await capture(window, "support-us")
     }
