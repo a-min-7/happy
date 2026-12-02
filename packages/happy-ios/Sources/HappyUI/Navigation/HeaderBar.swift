@@ -11,7 +11,7 @@ import UIKit
 enum HeaderBar {
     /// The right group as it reads from the left, shared across screens.
     enum Trailing: CaseIterable {
-        case filter, search, compose, call, settings
+        case inbox, filter, search, compose, call, settings
     }
 
     /// Every bar's look, set once on the navigation bar
@@ -46,6 +46,16 @@ enum HeaderBar {
     /// the first is the outermost.
     static func trailing(_ items: [Trailing: UIBarButtonItem]) -> [UIBarButtonItem] {
         Trailing.allCases.compactMap { items[$0] }.reversed()
+    }
+
+    static func inboxItem(_ action: @escaping () -> Void) -> UIBarButtonItem {
+        let item = UIBarButtonItem(
+            image: UIImage(systemName: "tray.full"),
+            primaryAction: UIAction { _ in action() }
+        )
+        item.accessibilityLabel = Strings.Inbox.open
+        item.accessibilityIdentifier = "inbox"
+        return item
     }
 
     static func searchItem(_ action: @escaping () -> Void) -> UIBarButtonItem {

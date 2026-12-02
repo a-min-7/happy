@@ -351,7 +351,7 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         if floating {
             let sidebar = traitCollection.isSidebarColumn
             navigationItem.leftBarButtonItem = switcher?.barItem
-            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem] : [.filter: filterItem, .settings: settingsItem]
+            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem, .inbox: inboxItem] : [.filter: filterItem, .settings: settingsItem, .inbox: inboxItem]
             // Voice, as on an agent's home: once a computer is linked.
             if !sidebar, mayCall { items[.call] = callItem }
             bottomBar.isHidden = !sidebar
@@ -434,6 +434,10 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
     private var networkWatch: NetworkPathWatch?
 
     private lazy var settingsItem = HeaderBar.settingsItem { [weak self] in self?.openSettings() }
+    private lazy var inboxItem = HeaderBar.inboxItem { [weak self] in
+        guard let self else { return }
+        self.push(.inbox, context: self.context)
+    }
     private lazy var callItem = HeaderBar.callItem { [weak self] in self?.startCall() }
 
     /// A call has something to talk about once a computer is linked.
