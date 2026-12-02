@@ -36,9 +36,18 @@ in any terminal. That is a herdr-core session without the Pro picker — the
 picker is convenience, not access.
 
 On connect, the picker appears as a sheet with **Herdr · Zuletzt ·
-Überspringen**; `Überspringen` opens the plain shell, and it is a person's
-tap (the sheet is not reachable from the UI-test harness, so this step is not
-pictured as completed).
+Überspringen**; `Überspringen` opens the plain shell.
+
+Detaching from `hc attach`: arm **Ctrl** on the key row (it turns green), then
+tap **`\`** on the symbols layer — one keystroke, no Enter. Closing the
+Moshi session is a detach too: the herdr terminal stays on the host and
+`hc attach <t>` returns to it. For a look without attaching, `hc read <t>`
+prints the screen.
+
+One trap for the free tier: if a session renders an agent's log as a
+conversation (markdown, recaps, collapsed turns), that is Moshi's **Chat
+View**, a Pro feature with a few free tries. Switch back to the plain
+terminal view to stay free.
 
 ## Host (Emmy)
 
@@ -83,12 +92,17 @@ keeps a screenshot; the pictures are in `screenshots/2026-12-02/`.
 | 05 | `05-herdr-pro-chooser.png` | The Herdr picker offered on connect — a Pro feature with a trial; not accepted |
 | 06 | `06-chooser-on-connect.png` | The same sheet when connecting through the saved host, proving the transport change did not remove it |
 
-What could not be completed from the harness: the chooser sheet is drawn
-outside the accessibility tree and ignores synthetic taps, so the
-`Überspringen` step and the `hc ls` line inside the session are a person's two
-taps, not a test's. The SSH path itself is proven independently: the saved key
-authenticates against the host, and the host's fingerprint matches the one the
-app stores.
+The harness could not press the chooser's `Überspringen`: the sheet is drawn
+outside the accessibility tree and ignores synthetic taps. The person finished
+the run by hand, and the last five pictures are theirs:
+
+| # | Picture | What it shows |
+|---|---|---|
+| 07 | `07-user-hc-ls.png` | `hc ls` inside the SSH session: the core's terminals (t4, t1y, t1z, t3b, t3w, and the peer machine's t2) |
+| 08 | `08-user-attached.png` | `hc attach` on an agent terminal, rendered in the session |
+| 09 | `09-user-ctrl-keyboard.png` | the Ctrl key armed with the symbols layer open — the detach keystroke's two taps |
+| 10 | `10-user-close-menu.png` | closing the session, which is the other, simpler detach |
+| 11 | `11-user-close-confirm.png` | the confirmation |
 
 ## Not done, on purpose
 
