@@ -10,3 +10,4 @@ one row per run, `<date>/<run>/NN-what.png` on disk.
 | 2026-12-02 | `chat-switch` | a chat offering the gateway's model catalogue, the menu's provider sections, and the answer from the picked model | #26 |
 | 2026-12-02 | `old-chat-catalogue` | a session started before the catalogue existed now offering it | #27 |
 | 2026-12-02 | `old-chat-switch` | that old session switching models without a restart, with the menu scrolled top and bottom | #27 |
+| 2026-12-02 | `terminal-styling` | a terminal drawing bold red, green, underline, strikethrough, a 256-colour and an RGB word, and the cursor block | — |

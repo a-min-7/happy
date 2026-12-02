@@ -357,11 +357,124 @@ final class TerminalViewController: UIViewController {
     /// Replaces the screen's text, keeping the person's place unless they
     /// were at the bottom — a follower stays at the bottom.
     private func show(_ text: String) {
+        display(NSAttributedString(string: text, attributes: Self.plainAttributes))
+    }
+
+    /// Replaces the screen with what the program asked for: its colours,
+    /// bold and italic, its underline and strike, and the cursor's cell.
+    private func show(_ screen: TerminalStyledScreen) {
+        let attributed = NSMutableAttributedString()
+        let font = Self.baseFont
+        let bold = Self.font(adding: .traitBold)
+        let italic = Self.font(adding: .traitItalic)
+        for run in screen.runs {
+            var attributes: [NSAttributedString.Key: Any] = [.font: font]
+            let foreground = Self.color(screen.foregroundColor(for: run.style))
+            // Invisible cells are drawn in the background's colour, as a
+            // terminal does, rather than at full strength.
+            attributes[.foregroundColor] = run.style.invisible
+                ? Self.color(screen.backgroundColor(for: run.style) ?? screen.background)
+                : foreground
+            if let background = screen.backgroundColor(for: run.style) {
+                attributes[.backgroundColor] = Self.color(background)
+            }
+            if run.style.bold { attributes[.font] = bold }
+            if run.style.italic { attributes[.font] = italic }
+            if run.style.underline {
+                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            }
+            if run.style.strikethrough {
+                attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+            }
+            attributed.append(NSAttributedString(string: run.text, attributes: attributes))
+        }
+        Self.markCursor(in: attributed, screen: screen)
+        display(attributed)
+    }
+
+    /// Puts the cursor's cell at its place: a block of the terminal's own
+    /// foreground over the character there, or over a space where the line
+    /// was trimmed.
+    private static func markCursor(in text: NSMutableAttributedString, screen: TerminalStyledScreen) {
+        guard let cursor = screen.cursor, cursor.visible, text.length > 0, cursor.row >= 0, cursor.column >= 0 else { return }
+        let string = text.string as NSString
+        var start = 0
+        for _ in 0..<cursor.row {
+            guard start < string.length else { return }
+            let line = string.lineRange(for: NSRange(location: start, length: 0))
+            guard line.length > 0 else { return }
+            start = NSMaxRange(line)
+        }
+        guard start <= string.length else { return }
+        var lineEnd = start
+        while lineEnd < string.length, string.character(at: lineEnd) != 10 { lineEnd += 1 }
+        let target = min(start + cursor.column, lineEnd)
+        let fill = screen.backgroundColor(for: TerminalCellStyle(inverse: true)) ?? screen.foreground
+        let attributes: [NSAttributedString.Key: Any] = [
+            .backgroundColor: Self.color(fill),
+            .foregroundColor: Self.color(screen.background),
+        ]
+        if target < lineEnd {
+            text.addAttributes(attributes, range: NSRange(location: target, length: 1))
+        } else {
+            // Past the line's last character (trimmed spaces): show the block
+            // where the cursor stands.
+            text.insert(NSAttributedString(string: " ", attributes: attributes), at: target)
+        }
+    }
+
+    /// The text beneath the screen, in the app's own ink: the read tier's
+    /// plain text and the live screen's default cells both use it.
+    private static var plainAttributes: [NSAttributedString.Key: Any] {
+        [.font: baseFont, .foregroundColor: UIColor(Palette.text)]
+    }
+
+    private static var baseFont: UIFont {
+        .monospacedSystemFont(ofSize: 13, weight: .regular)
+    }
+
+    private static func font(adding trait: UIFontDescriptor.SymbolicTraits) -> UIFont {
+        guard let descriptor = baseFont.fontDescriptor.withSymbolicTraits(baseFont.fontDescriptor.symbolicTraits.union(trait)) else {
+            return baseFont
+        }
+        return UIFont(descriptor: descriptor, size: 13)
+    }
+
+    private static func color(_ color: TerminalColor) -> UIColor {
+        UIColor(
+            red: CGFloat(color.red) / 255,
+            green: CGFloat(color.green) / 255,
+            blue: CGFloat(color.blue) / 255,
+            alpha: 1
+        )
+    }
+
+    /// The terminal's theme as the embedder gives it: the app's ink and
+    /// paper, so a program asking for its colours hears these.
+    private static var theme: (foreground: TerminalColor, background: TerminalColor) {
+        (terminalColor(UIColor(Palette.text)), terminalColor(UIColor(Palette.background)))
+    }
+
+    private static func terminalColor(_ color: UIColor) -> TerminalColor {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return TerminalColor(red: 0, green: 0, blue: 0)
+        }
+        return TerminalColor(
+            red: UInt8(clamping: Int((red * 255).rounded())),
+            green: UInt8(clamping: Int((green * 255).rounded())),
+            blue: UInt8(clamping: Int((blue * 255).rounded()))
+        )
+    }
+
+    /// The shared half of both shows: keeps the person's place unless they
+    /// were at the bottom, and settles the foot once the text has laid out.
+    private func display(_ text: NSAttributedString) {
         let wasAtBottom = textView.text.isEmpty
             || textView.contentOffset.y >= textView.contentSize.height - textView.bounds.height - 24
         pinnedToBottom = wasAtBottom
         let offset = textView.contentOffset
-        textView.text = text
+        textView.attributedText = text
         // A read can land before the text has its width: at width 0 the
         // text wraps per character, `contentSize` is enormous, and scrolling
         // to its foot leaves the view below the last line — a blank screen
@@ -420,7 +533,13 @@ final class TerminalViewController: UIViewController {
         liveStarting = true
         let cols = row?.cols ?? 200
         let rows = row?.rows ?? 60
-        guard let engine = try? TerminalEngine(cols: cols, rows: rows) else { return }
+        guard let engine = try? TerminalEngine(
+            cols: cols,
+            rows: rows,
+            foreground: Self.theme.foreground,
+            background: Self.theme.background,
+            cursor: Self.theme.foreground
+        ) else { return }
         self.engine = engine
         liveGeneration += 1
         let generation = liveGeneration
@@ -480,7 +599,7 @@ final class TerminalViewController: UIViewController {
 
     private func drawLive(_ engine: TerminalEngine) {
         lastRender = Date()
-        if let text = try? engine.plainText() { show(text) }
+        if let screen = try? engine.styledScreen() { show(screen) }
     }
 
     /// A terminal wider than the phone pans sideways: the text lays out at
