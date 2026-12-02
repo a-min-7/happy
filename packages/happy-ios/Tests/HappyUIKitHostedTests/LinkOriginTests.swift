@@ -40,6 +40,33 @@ final class LinkOriginTests: XCTestCase {
         XCTAssertEqual(Strings.Links.github(.upstream).absoluteString, Strings.Links.github().absoluteString)
     }
 
+    /// The real plists, read as the build reads them: the selfhost one names
+    /// the fork, the shipped ones name nothing. Without this, the key's name
+    /// or its value could drift from the code and every other test would
+    /// stay green while selfhost fell back to upstream.
+    func testThePlistsResolveAsBuilt() throws {
+        func info(_ name: String) throws -> [String: Any] {
+            let url = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent()
+                .appendingPathComponent("../../App/\(name)")
+                .standardizedFileURL
+            let data = try Data(contentsOf: url)
+            return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        }
+        XCTAssertEqual(Strings.Links.Origin(info: try info("Info-Selfhost.plist")), .fork)
+        for shipped in ["Info-Development.plist", "Info-Preview.plist", "Info-Production.plist"] {
+            XCTAssertNil(Strings.Links.Origin(info: try info(shipped)), shipped)
+        }
+    }
+
+    /// A value this code does not know is no answer, and no answer is
+    /// upstream — never a guess at the fork.
+    func testAnUnknownValueIsNoAnswer() {
+        XCTAssertNil(Strings.Links.Origin(info: ["HappyLinkOrigin": "Fork"]))
+        XCTAssertNil(Strings.Links.Origin(info: ["HappyLinkOrigin": 1]))
+        XCTAssertNil(Strings.Links.Origin(info: [:]))
+    }
+
     /// Apple's EULA is the same document whichever project a build names.
     func testTheEulaIsApplesForBothOrigins() {
         XCTAssertEqual(

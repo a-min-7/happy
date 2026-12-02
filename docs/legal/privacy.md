@@ -1,9 +1,10 @@
-<!-- The text below is the upstream project's privacy policy, copied verbatim
-     from https://happy.engineering/privacy/ on 2026-12-02 (its source is
-     slopus/slopus.github.io, content/legal/privacy.md, MIT licensed). This
-     repository is not its author; the copy exists because a fork has no page
-     of its own yet, and the app links here until it does. Replace it when a
-     policy for this fork exists. -->
+> **This is a copy, not this fork's policy.** The text below is Happy's
+> privacy policy, copied from https://happy.engineering/privacy/ on
+> 2026-12-02 (the site's source is slopus/slopus.github.io,
+> content/legal/privacy.md). It describes the upstream service — its
+> analytics, its website and its contact address — not this repository's
+> selfhost build. This repository's own `PRIVACY.md` is the app's policy.
+> Replace this copy when a policy for the fork exists.
 
 # Privacy Policy
 

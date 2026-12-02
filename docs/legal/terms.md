@@ -1,10 +1,9 @@
-<!-- The text below is the upstream project's terms of use, copied from
-     https://happy.engineering/terms/ on 2026-12-02 (its source is
-     slopus/slopus.github.io, content/legal/terms.md, MIT licensed), with one
-     link rewritten: "Privacy Policy" points at privacy.md beside this file
-     instead of the site's /privacy/. This repository is not its author; the
-     copy exists because a fork has no page of its own yet, and the app links
-     here until it does. Replace it when terms for this fork exist. -->
+> **This is a copy, not this fork's terms.** The text below is Happy's terms
+> of use, copied from https://happy.engineering/terms/ on 2026-12-02 (the
+> site's source is slopus/slopus.github.io, content/legal/terms.md), with one
+> link rewritten: "Privacy Policy" points at `privacy.md` beside this file.
+> It describes the upstream service, not this repository's selfhost build.
+> Replace this copy when terms for the fork exist.
 
 # Terms of Use
 
