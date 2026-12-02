@@ -47,6 +47,9 @@ describe('gatewayUrl', () => {
         vi.stubEnv('ANTHROPIC_BASE_URL', 'ftp://x');
         expect(gatewayUrl()).toBeNull();
     });
+    it('reads the environment it is given, for a session’s own --claude-env', () => {
+        expect(gatewayUrl({ ANTHROPIC_BASE_URL: 'http://gw.other/' } as NodeJS.ProcessEnv)).toBe('http://gw.other');
+    });
 });
 
 describe('gatewayToken', () => {
@@ -54,6 +57,9 @@ describe('gatewayToken', () => {
     it('prefers the environment’s key', () => {
         vi.stubEnv('ANTHROPIC_API_KEY', 'env-key');
         expect(gatewayToken()).toBe('env-key');
+    });
+    it('reads the key from the environment it is given', () => {
+        expect(gatewayToken({ ANTHROPIC_API_KEY: 'session-key' } as NodeJS.ProcessEnv)).toBe('session-key');
     });
 });
 
@@ -115,6 +121,21 @@ describe('fetchCcrCatalogue', () => {
         vi.stubEnv('ANTHROPIC_BASE_URL', '');
         vi.stubEnv('ANTHROPIC_API_KEY', 'key');
         expect(await fetchCcrCatalogue()).toBeNull();
+    });
+
+    it('asks the gateway its own environment names', async () => {
+        const calls: Array<{ url: string; init?: RequestInit }> = [];
+        const fetchImpl = (async (url: string, init?: RequestInit) => {
+            calls.push({ url, init });
+            return body(['x/y']);
+        }) as unknown as typeof fetch;
+        const catalogue = await fetchCcrCatalogue({
+            fetchImpl,
+            env: { ANTHROPIC_BASE_URL: 'http://other.test', ANTHROPIC_API_KEY: 'k', HAPPY_DEFAULT_MODEL: 'x/y' } as NodeJS.ProcessEnv,
+        });
+        expect(calls[0].url).toBe('http://other.test/v1/models');
+        expect((calls[0].init?.headers as Record<string, string>)['x-api-key']).toBe('k');
+        expect(catalogue?.defaultModel).toBe('x/y');
     });
 
     it('caches until asked to refresh past its age', async () => {

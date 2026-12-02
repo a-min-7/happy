@@ -138,29 +138,29 @@ public enum ModelModeOptions {
         return groups
     }
 
-    /// `mapMetadataOptions`: `{ code, value, description }` rows. A code
-    /// carrying a provider prefix — the gateway catalogue's ids, like
-    /// `wangfu/Qwen3.6-35B-A3B-oQ4-mtp` — is grouped under that provider,
-    /// as the new-session picker groups the same models; a bare code keeps
-    /// the single unnamed section it had.
+    /// `mapMetadataOptions`: `{ code, value, description }` rows.
     public static func mapMetadataOptions(_ options: JSONValue?) -> [ModeOption] {
         (options?.arrayValue ?? []).compactMap { option in
             guard let code = option["code"]?.stringValue else { return nil }
-            let provider = providerPrefix(of: code)
             return ModeOption(
                 key: code,
                 name: option["value"]?.stringValue ?? code,
-                description: option["description"]?.stringValue,
-                providerId: provider,
-                providerName: provider
+                description: option["description"]?.stringValue
             )
         }
     }
 
-    /// `wangfu` for `wangfu/Qwen3.6-…`; nil when the code names no provider.
-    private static func providerPrefix(of code: String) -> String? {
-        guard let slash = code.firstIndex(of: "/"), slash > code.startIndex else { return nil }
-        return String(code[..<slash])
+    /// A gateway catalogue's ids carry their provider (`wangfu/Qwen3.6-…`),
+    /// and the chat's menu groups them under it, as the new-session picker
+    /// groups the same models. Only Claude's metadata list is such a
+    /// catalogue — another agent's codes are its own and keep the single
+    /// unnamed section.
+    private static func withProviderFromCode(_ option: ModeOption) -> ModeOption {
+        guard let slash = option.key.firstIndex(of: "/"), slash > option.key.startIndex else { return option }
+        var row = option
+        row.providerId = String(option.key[..<slash])
+        row.providerName = row.providerId
+        return row
     }
 
     /// `getHardcodedPermissionModes`. `auto` is tagged with the CLI that
@@ -306,6 +306,16 @@ public enum ModelModeOptions {
         if !metadataModels.isEmpty {
             if flavor == "codex", !metadataModels.contains(where: { $0.key == "default" }) {
                 return [ModeOption(key: "default", name: "default model")] + metadataModels
+            }
+            // A Claude session's metadata list is the gateway catalogue; a
+            // pick it does not carry (an older alias, the account default)
+            // stays as its own row, because the messages go on sending it.
+            if AgentDefaults.isClaude(flavor: flavor) {
+                return includeConfiguredModel(
+                    flavor: flavor,
+                    models: metadataModels.map(withProviderFromCode),
+                    configured: selectedKey
+                )
             }
             return metadataModels
         }

@@ -41,9 +41,16 @@ export const DEFAULT_MODEL = 'wangfu/Qwen3.6-35B-A3B-oQ4-mtp';
 /** How long a catalogue is trusted before the daemon reads it again. */
 export const CACHE_MS = 5 * 60_000;
 
-/** The gateway's address, when the daemon runs beside one. */
-export function gatewayUrl(): string | null {
-    const value = process.env.ANTHROPIC_BASE_URL;
+/**
+ * The gateway's address, when the daemon runs beside one.
+ *
+ * `env` is the daemon's own environment by default; a session born from
+ * `happy --claude-env ANTHROPIC_BASE_URL=…` passes the merged environment,
+ * because its turns reach a gateway the process environment alone does not
+ * name.
+ */
+export function gatewayUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+    const value = env.ANTHROPIC_BASE_URL;
     if (!value) return null;
     try {
         const url = new URL(value);
@@ -54,12 +61,12 @@ export function gatewayUrl(): string | null {
 }
 
 /**
- * The gateway's key: the daemon's own environment first, then the token file
- * CCR installs for Claude Code (the same lookup `pa` documents). A missing
- * file is not an error — a machine without CCR simply has no catalogue.
+ * The gateway's key: the environment first, then the token file CCR installs
+ * for Claude Code (the same lookup `pa` documents). A missing file is not an
+ * error — a machine without CCR simply has no catalogue.
  */
-export function gatewayToken(): string | null {
-    if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY;
+export function gatewayToken(env: NodeJS.ProcessEnv = process.env): string | null {
+    if (env.ANTHROPIC_API_KEY) return env.ANTHROPIC_API_KEY;
     const file = join(homedir(), '.claude-code-router', 'bin', 'ccr-claude-code-wif-token-cloud');
     try {
         const token = readFileSync(file, 'utf8').split('\n')[0]?.trim();
@@ -116,10 +123,14 @@ export function catalogueMetadata(models: CcrModel[]): CatalogueModelRow[] {
 /**
  * Reads the catalogue now. `null` when there is no gateway to ask, no key to
  * ask with, or the gateway does not answer — the caller keeps what it had.
+ * `env` is process.env unless a session's own `--claude-env` names a gateway.
  */
-export async function fetchCcrCatalogue(options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): Promise<CcrCatalogue | null> {
-    const base = gatewayUrl();
-    const token = gatewayToken();
+export async function fetchCcrCatalogue(
+    options: { timeoutMs?: number; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv } = {},
+): Promise<CcrCatalogue | null> {
+    const env = options.env ?? process.env;
+    const base = gatewayUrl(env);
+    const token = gatewayToken(env);
     if (!base || !token) return null;
     const request = options.fetchImpl ?? fetch;
     try {
@@ -130,7 +141,7 @@ export async function fetchCcrCatalogue(options: { timeoutMs?: number; fetchImpl
         if (!response.ok) return null;
         const models = toModels(await response.json());
         if (models.length === 0) return null;
-        return { models, defaultModel: process.env.HAPPY_DEFAULT_MODEL || DEFAULT_MODEL, fetchedAt: Date.now() };
+        return { models, defaultModel: env.HAPPY_DEFAULT_MODEL || DEFAULT_MODEL, fetchedAt: Date.now() };
     } catch {
         return null;
     }

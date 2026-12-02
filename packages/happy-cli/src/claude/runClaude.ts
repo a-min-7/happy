@@ -140,6 +140,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // A turn's init message replaces it with the model Claude actually ran.
     const configuredModel = options.model
         ?? readConfiguredClaudeModel(workingDirectory, { ...process.env, ...options.claudeEnvVars });
+    // The gateway this session's turns reach: its own environment, plus what
+    // `--claude-env` names (the model catalogue is read from the same one).
+    const sessionEnv: NodeJS.ProcessEnv = { ...process.env, ...options.claudeEnvVars };
 
     let metadata: Metadata = {
         path: workingDirectory,
@@ -202,6 +205,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
                 const resp = await api.getOrCreateSession({ tag: randomUUID(), metadata, state });
                 if (!resp) throw new Error('Server unavailable');
                 const session = api.sessionSyncClient(resp);
+                // The chat that appears on reconnect gets the same picker list
+                // a session created online gets.
+                void publishModelCatalogue(session, sessionEnv);
                 let latestClaudeGoalStatus: AgentGoalStatus | null = null;
                 const observedClaudeGoalRevisions = new Set<string>();
                 const goalCommandSupported = () => {
@@ -314,7 +320,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // the app's shipped aliases. Beside the session, never before its first
     // turn: a gateway that is slow to answer costs the picker its list, not
     // the person their session.
-    void publishModelCatalogue(session);
+    void publishModelCatalogue(session, sessionEnv);
 
     // Fork backfill: when this Happy session was just spawned as a fork
     // of another (HAPPY_FORK_CLAUDE_SESSION_ID is set by the daemon at
