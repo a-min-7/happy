@@ -323,8 +323,10 @@ public enum ModelModeOptions {
         }
         // A Claude session whose own metadata lists no models — started
         // before the CLI published them — offers what its machine's daemon
-        // serves instead, which is what its turns route through.
-        if AgentDefaults.isClaude(flavor: flavor), let catalogue, !catalogue.models.isEmpty {
+        // serves instead, which is what its turns route through. An empty
+        // published list says "none here", so the app's own list stands.
+        if metadata?["models"]?.arrayValue == nil, AgentDefaults.isClaude(flavor: flavor),
+           let catalogue, !catalogue.models.isEmpty {
             return includeConfiguredModel(flavor: flavor, models: catalogue.models, configured: selectedKey)
         }
         let models = filterModelModesForCli(

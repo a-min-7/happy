@@ -70,18 +70,22 @@ extension ChatSessionState {
         let record = override ?? snapshot.sessions.first { $0.id == sessionId }
         let stopped = record.map { SessionState($0) == .disconnected } ?? false
         // Only a stopped session needs its machine, for resuming.
-        let machineId = stopped ? record?.metadata?["machineId"]?.stringValue : nil
-        // Every session's machine is asked for its catalogue: a session whose
-        // CLI predates the published list still offers what its host serves.
-        let machine = record?.metadata?["machineId"]?.stringValue
+        // The chat's own machine, asked once: a Claude session's model list
+        // falls back to it only when the session says nothing about models —
+        // an absent key is "no information", a published `[]` is "none".
+        let machineRecord = record?.metadata?["machineId"]?.stringValue
             .flatMap { id in snapshot.machines.machines.first { $0.id == id } }
+        let listsNoModels = record?.metadata?["models"]?.arrayValue == nil
+        let catalogue = listsNoModels && AgentDefaults.isClaude(flavor: record?.metadata?["flavor"]?.stringValue)
+            ? ModelCatalogue.from(daemonState: machineRecord?.daemonState)
+            : nil
         let clock = snapshot.presenceNow ?? now ?? Int64(Date().timeIntervalSince1970 * 1000)
         self.init(
             record: record.map(Self.rendered),
             settings: Self.rendered(AccountSettings(snapshot.settings)),
             dataReady: snapshot.sessionsSynced || !snapshot.sessions.isEmpty,
-            machine: machineId.flatMap { id in snapshot.machines.machines.first { $0.id == id } }.map(Self.rendered),
-            catalogue: ModelCatalogue.from(daemonState: machine?.daemonState),
+            machine: (stopped ? machineRecord : nil).map(Self.rendered),
+            catalogue: catalogue,
             lastSeen: stopped ? record.map { ComposerStatus.lastSeen(activeAt: $0.activeAt, now: clock) } : nil,
             avatarImage: record.flatMap { record in
                 AvatarImageSource.resolve(record, project: snapshot.projects.first { $0.id == record.projectReference })

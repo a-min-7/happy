@@ -27,10 +27,9 @@ function sameModels(current: unknown, next: CatalogueModelRow[]): boolean {
     return JSON.stringify(current ?? null) === JSON.stringify(next);
 }
 
-/** The metadata without its model list, so the app falls back to its own. */
-function withoutModels(metadata: Metadata): Metadata {
-    const { models: _models, ...rest } = metadata;
-    return rest;
+/** The metadata saying it has no models to offer, rather than saying nothing. */
+function withNoModels(metadata: Metadata): Metadata {
+    return { ...metadata, models: [] };
 }
 
 /**
@@ -49,12 +48,12 @@ export async function publishModelCatalogue(
     try {
         if (!gatewayUrl(env)) {
             // No gateway here: whatever an earlier host published is not a
-            // model this host can run, so the picker goes back to the app's
-            // own list rather than offering turns that must fail.
-            if (session.getMetadata()?.models !== undefined) {
-                session.updateMetadata((meta) => (meta.models === undefined ? meta : withoutModels(meta)));
-                logger.debug('[START] No gateway on this host; the chat offers the app’s own models');
-            }
+            // model this host can run, so the session says it offers none —
+            // `[]`, not an absent key, which would leave the app guessing
+            // from its machine's catalogue instead of falling back itself.
+            if (sameModels(session.getMetadata()?.models, [])) return;
+            session.updateMetadata((meta) => (sameModels(meta.models, []) ? meta : withNoModels(meta)));
+            logger.debug('[START] No gateway on this host; the chat offers the app’s own models');
             return;
         }
         const catalogue = await fetchCcrCatalogue({ env });
