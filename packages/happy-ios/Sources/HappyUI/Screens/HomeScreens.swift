@@ -47,7 +47,7 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
     /// Sessions or the inbox: home's two tabs, under the bar.
     private let tabs = UISegmentedControl(items: [Strings.Inbox.tabSessions, Strings.Inbox.tabInbox])
     /// The material the switch sits on, so scrolled rows pass beneath a blur.
-    private let tabsBackdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    private let tabsBackdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     private var showingInbox: Bool { tabs.selectedSegmentIndex == 1 }
     private lazy var inboxController = InboxViewController(context: context, session: session)
     /// The session the main panel beside home shows, on an iPad.

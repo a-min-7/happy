@@ -51,6 +51,20 @@ extension TranslationCatalog {
             "native.inbox.emptyTitle": "Res a l’espera",
             "native.inbox.emptyDetail": "Aquí apareixen els xats que necessiten resposta i els terminals amb torns que no has vist.",
         ],
+        "zh-Hans": [
+            "native.inbox.title": "收件箱",
+            "native.inbox.tabSessions": "会话",
+            "native.inbox.tabInbox": "收件箱",
+            "native.inbox.emptyTitle": "暂无待处理",
+            "native.inbox.emptyDetail": "需要回复的聊天，以及有你尚未查看的回合的终端，会显示在这里。",
+        ],
+        "zh-Hant": [
+            "native.inbox.title": "收件匣",
+            "native.inbox.tabSessions": "工作階段",
+            "native.inbox.tabInbox": "收件匣",
+            "native.inbox.emptyTitle": "尚無待處理項目",
+            "native.inbox.emptyDetail": "需要回覆的聊天，以及有您尚未查看回合的終端機，都會顯示在這裡。",
+        ],
         "ja": [
             "native.inbox.title": "受信トレイ",
             "native.inbox.tabSessions": "セッション",
