@@ -363,6 +363,23 @@ final class ModelModeOptionsTests: XCTestCase {
         XCTAssertFalse(modes.availableModels.contains { $0.key == "wangfu/Qwen3.6-35B-A3B-oQ4-mtp" })
     }
 
+    /// With no pick of its own, the session still shows and sends the account
+    /// default, so the machine catalogue keeps it as a visible row.
+    func testTheFallbackKeepsTheUnpickedDefaultVisibleAndSelected() {
+        let catalogue = ModelCatalogue(models: [
+            ModeOption(key: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", name: "Qwen3.6-35B-A3B-oQ4-mtp", providerId: "wangfu", providerName: "wangfu"),
+        ])
+        let modes = ComposerModes(
+            metadata: json(#"{ "flavor": "claude", "path": "/w" }"#),
+            picks: ComposerPicks(),
+            agentDefaultOverrides: [:],
+            catalogue: catalogue
+        )
+        XCTAssertEqual(modes.modelMode?.key, "claude-opus-5")
+        XCTAssertEqual(modes.availableModels.last?.key, "claude-opus-5")
+        XCTAssertEqual(modes.availableModels.last?.description, "saved model")
+    }
+
     func testCodexMetadataModelsGetADefaultRow() {
         let metadata = json(#"{ "models": [{ "code": "gpt-5.4", "value": "gpt-5.4", "description": "Latest" }] }"#)
         XCTAssertEqual(Options.availableModels(flavor: "codex", metadata: metadata), [

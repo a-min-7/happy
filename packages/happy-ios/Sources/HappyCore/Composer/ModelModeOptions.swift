@@ -325,6 +325,9 @@ public enum ModelModeOptions {
         // before the CLI published them — offers what its machine's daemon
         // serves instead, which is what its turns route through. An empty
         // published list says "none here", so the app's own list stands.
+        // `includeConfiguredModel` keeps the account default (or a reported
+        // model) on the list when no pick exists: the messages go on sending
+        // it, so the chip must show it rather than a head-of-list guess.
         if metadata?["models"]?.arrayValue == nil, AgentDefaults.isClaude(flavor: flavor),
            let catalogue, !catalogue.models.isEmpty {
             return includeConfiguredModel(flavor: flavor, models: catalogue.models, configured: selectedKey)
