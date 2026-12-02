@@ -28,5 +28,74 @@ final class TerminalEngineTests: XCTestCase {
         let engine = try TerminalEngine(cols: 8, rows: 2)
         XCTAssertEqual(try engine.plainText(), "")
     }
+
+    // MARK: Styled screen
+
+    func testStyledRunsCarryTheColoursAndTraitsTheProgramAskedFor() throws {
+        let engine = try TerminalEngine(cols: 24, rows: 3)
+        engine.write(Array("\u{1B}[1;31mred\u{1B}[0m plain".utf8))
+        let screen = try engine.styledScreen()
+        XCTAssertEqual(screen.text, "red plain")
+        let red = try XCTUnwrap(screen.runs.first)
+        XCTAssertEqual(red.text, "red")
+        XCTAssertEqual(red.style.foreground, .palette(1))
+        XCTAssertTrue(red.style.bold)
+        let plain = try XCTUnwrap(screen.runs.last)
+        XCTAssertEqual(plain.text, " plain")
+        XCTAssertEqual(plain.style.foreground, .default)
+        XCTAssertFalse(plain.style.bold)
+    }
+
+    func testExtendedColoursInBothSpellings() throws {
+        let engine = try TerminalEngine(cols: 16, rows: 3)
+        engine.write(Array("\u{1B}[38;5;196mled\u{1B}[0m \u{1B}[38;2;1;2;3mrgb\u{1B}[0m".utf8))
+        let styles = try engine.styledScreen().runs.map(\.style.foreground)
+        XCTAssertEqual(styles, [.palette(196), .default, .rgb(TerminalColor(red: 1, green: 2, blue: 3))])
+    }
+
+    func testStylesThatMatterForDrawingAreRead() throws {
+        let engine = try TerminalEngine(cols: 40, rows: 3)
+        engine.write(Array("\u{1B}[2;3;4;9mfancy\u{1B}[0m".utf8))
+        let style = try XCTUnwrap(try engine.styledScreen().runs.first?.style)
+        XCTAssertTrue(style.faint)
+        XCTAssertTrue(style.italic)
+        XCTAssertTrue(style.underline)
+        XCTAssertTrue(style.strikethrough)
+    }
+
+    func testTheStyledTextIsThePlainText() throws {
+        let engine = try TerminalEngine(cols: 12, rows: 3)
+        engine.write(Array("one \u{1B}[32mtwo\u{1B}[0m".utf8))
+        XCTAssertEqual(try engine.styledScreen().text, try engine.plainText())
+    }
+
+    func testTheEmbedderThemeIsReadBackFromTheTerminal() throws {
+        let foreground = TerminalColor(red: 234, green: 234, blue: 234)
+        let background = TerminalColor(red: 29, green: 31, blue: 33)
+        let engine = try TerminalEngine(cols: 8, rows: 2, foreground: foreground, background: background)
+        let screen = try engine.styledScreen()
+        XCTAssertEqual(screen.palette.count, 256)
+        XCTAssertEqual(screen.foreground, foreground)
+        XCTAssertEqual(screen.background, background)
+        XCTAssertNotEqual(screen.palette[1], screen.palette[2])
+    }
+
+    func testTheCursorIsWhereTheProgramLeftIt() throws {
+        let engine = try TerminalEngine(cols: 10, rows: 3)
+        engine.write(Array("abc".utf8))
+        let cursor = try XCTUnwrap(try engine.styledScreen().cursor)
+        XCTAssertEqual(cursor.row, 0)
+        XCTAssertEqual(cursor.column, 3)
+        XCTAssertTrue(cursor.visible)
+    }
+
+    func testInverseSwapsTheResolvedColours() throws {
+        let engine = try TerminalEngine(cols: 10, rows: 2)
+        engine.write(Array("\u{1B}[7mhi\u{1B}[0m".utf8))
+        let screen = try engine.styledScreen()
+        let style = try XCTUnwrap(screen.runs.first?.style)
+        XCTAssertEqual(screen.foregroundColor(for: style), screen.background)
+        XCTAssertEqual(screen.backgroundColor(for: style), screen.foreground)
+    }
 }
 #endif
