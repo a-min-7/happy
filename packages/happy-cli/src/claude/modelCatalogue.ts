@@ -11,12 +11,15 @@
  * Claude aliases, and a pick travels as the next message's `meta.model`,
  * which the turn loop applies.
  *
- * Nothing is invented and nothing is probed: a machine without a gateway
- * writes no list, and the app keeps the one it ships. The read is cached and
- * bounded, and it runs beside the session rather than before its first turn.
+ * Nothing is invented and nothing is probed: a gateway that cannot be asked
+ * leaves the session's list as it was, and a host that has no gateway at all
+ * clears it — a list an earlier host published names models this one cannot
+ * run. The read is bounded and runs beside the session, never before its
+ * first turn.
  */
 import type { ApiSessionClient } from '@/api/apiSession';
-import { catalogueMetadata, ccrCatalogue, type CatalogueModelRow } from '@/ccr/models';
+import type { Metadata } from '@/api/types';
+import { catalogueMetadata, fetchCcrCatalogue, gatewayUrl, type CatalogueModelRow } from '@/ccr/models';
 import { logger } from '@/ui/logger';
 
 /** Same list, same order: metadata that already says this needs no write. */
@@ -24,21 +27,46 @@ function sameModels(current: unknown, next: CatalogueModelRow[]): boolean {
     return JSON.stringify(current ?? null) === JSON.stringify(next);
 }
 
+/** The metadata without its model list, so the app falls back to its own. */
+function withoutModels(metadata: Metadata): Metadata {
+    const { models: _models, ...rest } = metadata;
+    return rest;
+}
+
 /**
  * Writes the machine's catalogue into the session's `metadata.models`, once
  * it is read. Never throws: a session without a model list is a session whose
  * picker shows the shipped aliases, not a session that failed.
+ *
+ * `env` is the session's environment: `--claude-env` names a gateway that the
+ * process environment alone does not, and a session that runs against one
+ * must offer that one's models.
  */
 export async function publishModelCatalogue(
     session: Pick<ApiSessionClient, 'getMetadata' | 'updateMetadata'>,
+    env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
     try {
-        const catalogue = await ccrCatalogue();
+        if (!gatewayUrl(env)) {
+            // No gateway here: whatever an earlier host published is not a
+            // model this host can run, so the picker goes back to the app's
+            // own list rather than offering turns that must fail.
+            if (session.getMetadata()?.models !== undefined) {
+                session.updateMetadata((meta) => (meta.models === undefined ? meta : withoutModels(meta)));
+                logger.debug('[START] No gateway on this host; the chat offers the app’s own models');
+            }
+            return;
+        }
+        const catalogue = await fetchCcrCatalogue({ env });
+        // The gateway exists but did not answer: keep what the session
+        // already offers rather than clearing a list that was right.
         if (!catalogue) return;
         const models = catalogueMetadata(catalogue.models);
         if (sameModels(session.getMetadata()?.models, models)) return;
-        session.updateMetadata((meta) => ({ ...meta, models }));
-        logger.debug(`[START] Published ${models.length} models to the chat's picker`);
+        // Checked again inside the lock: another writer may have replaced the
+        // list between the read above and this write.
+        session.updateMetadata((meta) => (sameModels(meta.models, models) ? meta : { ...meta, models }));
+        logger.debug(`[START] Publishing ${models.length} models for the chat's picker`);
     } catch (error) {
         logger.debug('[START] Model catalogue not published:', error);
     }

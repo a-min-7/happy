@@ -293,6 +293,25 @@ final class ModelModeOptionsTests: XCTestCase {
         XCTAssertEqual(Options.groupByProvider(models).map(\.key), ["wangfu", "__models__"])
     }
 
+    /// Only a Claude session's metadata list is a gateway catalogue; another
+    /// agent's slash-bearing codes keep their own single section.
+    func testAnotherAgentsSlashCodesAreNotProviderSections() {
+        let metadata = json(#"{ "models": [{ "code": "models/gemini-2.5-pro", "value": "Gemini 2.5 Pro" }] }"#)
+        let models = Options.availableModels(flavor: "gemini", metadata: metadata)
+        XCTAssertEqual(models.map(\.key), ["models/gemini-2.5-pro"])
+        XCTAssertNil(models.first?.providerId)
+        XCTAssertEqual(Options.groupByProvider(models).map(\.key), ["__models__"])
+    }
+
+    /// A Claude pick the gateway catalogue does not list stays as its own row:
+    /// the messages go on sending it, so the chip must show it.
+    func testASavedClaudePickOutsideTheGatewayListStaysVisible() {
+        let metadata = json(#"{ "models": [{ "code": "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "value": "Qwen3.6-35B-A3B-oQ4-mtp" }] }"#)
+        let models = Options.availableModels(flavor: "claude", metadata: metadata, selectedKey: "claude-opus-5")
+        XCTAssertEqual(models.map(\.key), ["wangfu/Qwen3.6-35B-A3B-oQ4-mtp", "claude-opus-5"])
+        XCTAssertEqual(models.last?.description, "saved model")
+    }
+
     func testCodexMetadataModelsGetADefaultRow() {
         let metadata = json(#"{ "models": [{ "code": "gpt-5.4", "value": "gpt-5.4", "description": "Latest" }] }"#)
         XCTAssertEqual(Options.availableModels(flavor: "codex", metadata: metadata), [
