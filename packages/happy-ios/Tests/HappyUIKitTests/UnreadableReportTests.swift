@@ -18,7 +18,7 @@ final class UnreadableReportTests: XCTestCase {
 
     func testAPlainReportCarriesTheIdsAndWhereItFailed() {
         let (url, body) = report(messageId: "msg_01J9", problem: "null at /content/1/presentation/answers")
-        XCTAssertTrue(url.absoluteString.hasPrefix(Strings.Links.issues.absoluteString + "/new?"))
+        XCTAssertTrue(url.absoluteString.hasPrefix(Strings.Links.issues().absoluteString + "/new?"))
         XCTAssertTrue(body.contains("- Agent: k0gsipmfbuzmo5dh67go6ejt"), body)
         XCTAssertTrue(body.contains("- Message: msg_01J9"), body)
         XCTAssertTrue(body.contains("- Problem: null at /content/1/presentation/answers"), body)

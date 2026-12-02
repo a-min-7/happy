@@ -173,14 +173,65 @@ public enum Strings {
         public static let agents = "Agents"  // SettingsView.tsx:341, spelled out
     }
 
-    /// Where the About rows lead (SettingsView.tsx).
+    /// Where the About rows lead (SettingsView.tsx). A build of this
+    /// repository sets `HappyLinkOrigin` to `fork` in its Info.plist, so its
+    /// rows name this repository and file its issues there; every other
+    /// build is upstream's.
     public enum Links {
-        public static let github = URL(string: "https://github.com/slopus/happy")!
-        public static let githubDetail = "slopus/happy"  // SettingsView.tsx:381, spelled out
-        public static let issues = URL(string: "https://github.com/slopus/happy/issues")!
-        public static let privacy = URL(string: "https://happy.engineering/privacy/")!
-        public static let terms = URL(string: "https://happy.engineering/terms/")!
+        public enum Origin: String, Sendable {
+            case upstream
+            case fork
+
+            /// The Info.plist key a build sets to `fork`; absent is upstream.
+            public static let infoPlistKey = "HappyLinkOrigin"
+
+            public static func current(in bundle: Bundle = .main) -> Origin {
+                guard let raw = bundle.object(forInfoDictionaryKey: infoPlistKey) as? String,
+                      let origin = Origin(rawValue: raw) else { return .upstream }
+                return origin
+            }
+        }
+
+        /// The repository the GitHub row opens.
+        public static func github(_ origin: Origin = .current()) -> URL {
+            origin == .fork
+                ? URL(string: "https://github.com/a-min-7/happy")!
+                : URL(string: "https://github.com/slopus/happy")!
+        }
+
+        /// The repository's name, as the GitHub row shows it
+        /// (SettingsView.tsx:381, spelled out).
+        public static func githubDetail(_ origin: Origin = .current()) -> String {
+            origin == .fork ? "a-min-7/happy" : "slopus/happy"
+        }
+
+        /// Where a bug report goes: the same repository's tracker.
+        public static func issues(_ origin: Origin = .current()) -> URL {
+            github(origin).appendingPathComponent("issues")
+        }
+
+        /// The policy this build links to. A fork has no policy page of its
+        /// own yet, so it links to the text it carries, copied from upstream.
+        public static func privacy(_ origin: Origin = .current()) -> URL {
+            origin == .fork
+                ? legalDocument("privacy")
+                : URL(string: "https://happy.engineering/privacy/")!
+        }
+
+        /// The terms, on the same terms as `privacy`.
+        public static func terms(_ origin: Origin = .current()) -> URL {
+            origin == .fork
+                ? legalDocument("terms")
+                : URL(string: "https://happy.engineering/terms/")!
+        }
+
         public static let eula = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+
+        /// A legal document this repository carries: `docs/legal/<name>.md`
+        /// on the fork's main branch.
+        private static func legalDocument(_ name: String) -> URL {
+            URL(string: "https://github.com/a-min-7/happy/blob/main/docs/legal/\(name).md")!
+        }
     }
 
     public enum SettingsAppearance {

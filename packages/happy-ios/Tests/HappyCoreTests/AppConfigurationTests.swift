@@ -151,6 +151,16 @@ final class AppConfigurationTests: XCTestCase {
         XCTAssertNotNil(try plist(named: "Info-Selfhost.plist")["HappyDefaultServerURL"])
     }
 
+    /// Only the selfhost build files its issues in this repository: Settings'
+    /// About rows read `HappyLinkOrigin`, and a build without it names
+    /// upstream's project, as every shipped build should.
+    func testOnlyTheSelfhostBuildNamesItsOwnRepository() throws {
+        for variant in AppVariant.allCases {
+            XCTAssertNil(try plist(variant)["HappyLinkOrigin"], variant.rawValue)
+        }
+        XCTAssertEqual(try plist(named: "Info-Selfhost.plist")["HappyLinkOrigin"] as? String, "fork")
+    }
+
     /// The configuration the plist above belongs to: its own bundle id, its
     /// own Info.plist, the call-agent flag, and no entitlements file — push,
     /// associated domains and Sign in with Apple are what a Personal Team

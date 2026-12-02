@@ -596,11 +596,11 @@ actor ChatPlanner {
         let problem = String(String.UnicodeScalarView(unreadable.problem.unicodeScalars.filter { reportAlphabet.contains($0) }).prefix(160))
         let report = Strings.messageFailedReport(agentId: MessageSchema.reportable(key.agentId), messageId: MessageSchema.reportable(unreadable.messageId),
                                                  problem: problem.isEmpty ? "unknown" : problem)
-        var components = URLComponents(url: Strings.Links.issues.appendingPathComponent("new"), resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: Strings.Links.issues().appendingPathComponent("new"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "title", value: report.title), URLQueryItem(name: "body", value: report.body)]
         if let url = components?.url, url.absoluteString.utf8.count <= reportLimit { return url }
         components?.queryItems = [URLQueryItem(name: "title", value: report.title)]
-        return components?.url ?? Strings.Links.issues
+        return components?.url ?? Strings.Links.issues()
     }
 
     static let reportLimit = 2_000

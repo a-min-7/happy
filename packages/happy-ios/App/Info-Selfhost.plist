@@ -27,6 +27,10 @@
 	     push and the associated domains — and in its bundle id. -->
 	<key>HappyAppVariant</key>
 	<string>production</string>
+	<!-- Settings' About rows name this repository and file its issues here;
+	     the shipped builds leave the key out and stay on upstream's. -->
+	<key>HappyLinkOrigin</key>
+	<string>fork</string>
 	<!-- The relay this build talks to until someone sets a custom server in
 	     Settings › Server. Only this variant carries the key: the three
 	     shipped builds keep ServerConfig.defaultServerURL (the hosted one).

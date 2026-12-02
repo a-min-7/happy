@@ -59,9 +59,9 @@ final class SupportUsViewController: SettingsPageViewController {
             offers.canRestore ? purchases : purchases.withFooter(Text.statusUnavailable),
             [link("manage-subscriptions", Text.manage, icon: ("card-outline", .blue), value: Text.appStore, url: Self.manageSubscriptionsURL, footer: Text.manageFooter)],
             [
-                link("support-github", Strings.Settings.github, icon: ("logo-github", .gray), value: Strings.Links.githubDetail, url: Strings.Links.github),
-                link("support-privacy", Strings.Settings.privacyPolicy, icon: ("shield-checkmark-outline", .blue), url: Strings.Links.privacy),
-                link("support-terms", Strings.Settings.termsOfService, icon: ("document-text-outline", .gray), url: Strings.Links.terms),
+                link("support-github", Strings.Settings.github, icon: ("logo-github", .gray), value: Strings.Links.githubDetail(), url: Strings.Links.github()),
+                link("support-privacy", Strings.Settings.privacyPolicy, icon: ("shield-checkmark-outline", .blue), url: Strings.Links.privacy()),
+                link("support-terms", Strings.Settings.termsOfService, icon: ("document-text-outline", .gray), url: Strings.Links.terms()),
             ],
         ]
     }
