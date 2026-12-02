@@ -217,33 +217,32 @@ public enum Strings {
             github(origin).appendingPathComponent("issues")
         }
 
-        /// The policy this build links to. A fork has no policy page of its
-        /// own yet, so it links to the text it carries, copied from upstream.
+        /// The policy this build links to. A fork points at the policy this
+        /// repository carries at its root.
         public static func privacy(_ origin: Origin = .current()) -> URL {
             origin == .fork
-                ? legalDocument("privacy")
+                ? repositoryFile("PRIVACY.md")
                 : URL(string: "https://happy.engineering/privacy/")!
         }
 
-        /// The terms, on the same terms as `privacy`.
+        /// The terms. A fork has none of its own yet, so it links the copy it
+        /// carries, which says so at the top.
         public static func terms(_ origin: Origin = .current()) -> URL {
             origin == .fork
-                ? legalDocument("terms")
+                ? repositoryFile("docs/legal/terms.md")
                 : URL(string: "https://happy.engineering/terms/")!
         }
 
         public static let eula = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
-        /// A legal document this repository carries: `docs/legal/<name>.md`
-        /// on the fork's main branch. Follows the fork's repository, so a
-        /// rename moves the document with it.
-        private static func legalDocument(_ name: String) -> URL {
+        /// A document this repository carries, at `path` on the fork's main
+        /// branch. Built from the fork's repository, so its slug lives in one
+        /// place.
+        private static func repositoryFile(_ path: String) -> URL {
             github(.fork)
                 .appendingPathComponent("blob")
                 .appendingPathComponent("main")
-                .appendingPathComponent("docs")
-                .appendingPathComponent("legal")
-                .appendingPathComponent("\(name).md")
+                .appendingPathComponent(path)
         }
     }
 

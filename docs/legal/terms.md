@@ -1,9 +1,10 @@
 > **This is a copy, not this fork's terms.** The text below is Happy's terms
 > of use, copied from https://happy.engineering/terms/ on 2026-12-02 (the
 > site's source is slopus/slopus.github.io, content/legal/terms.md), with one
-> link rewritten: "Privacy Policy" points at `privacy.md` beside this file.
+> link rewritten: "Privacy Policy" points at the repository's PRIVACY.md.
 > It describes the upstream service, not this repository's selfhost build.
-> Replace this copy when terms for the fork exist.
+> This repository's own `PRIVACY.md` is the app's policy. Replace this copy
+> when terms for the fork exist.
 
 # Terms of Use
 
@@ -66,7 +67,7 @@ Happy may connect to third-party AI services (such as Claude, OpenAI, etc.). You
 
 ## Data and Privacy
 
-Happy collects limited, pseudonymous product analytics to measure core action success and identify bugs. We do not collect message content, code, or other encrypted session content. See our [Privacy Policy](privacy.md) for details.
+Happy collects limited, pseudonymous product analytics to measure core action success and identify bugs. We do not collect message content, code, or other encrypted session content. See our [Privacy Policy](../PRIVACY.md) for details.
 
 ## Intellectual Property
 
