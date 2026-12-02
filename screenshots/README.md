@@ -14,3 +14,4 @@ one row per run, `<date>/<run>/NN-what.png` on disk.
 | 2026-12-02 | `inbox-gate` | the inbox with a session asking a question on one machine and a blocked terminal on another, then each opened | #29 |
 | 2026-12-02 | `home-tabs` | home's Sessions and Inbox tab, the inbox's empty state, and the way back | — |
 | 2026-12-02 | `machine-terminals` | the machine screen's Terminals group with the core's three agent terminals, and the inbox row for the blocked one | — |
+| 2026-12-02 | `selfhost-links` | the selfhost build's About rows naming this repository (`a-min-7/happy`) instead of upstream | #31 |
