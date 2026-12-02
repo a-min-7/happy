@@ -62,8 +62,9 @@ public struct ComposerModes: Equatable, Sendable {
     /// the model its messages send). Happy Agent sessions
     /// fall back to their own published selection instead of the defaults.
     /// Nil metadata is a session that doesn't exist yet: every row falls
-    /// back to the defaults.
-    public init(metadata: JSONValue?, picks: ComposerPicks, agentDefaultOverrides: [String: JSONValue]) {
+    /// back to the defaults. `catalogue` is the session machine's, for a
+    /// Claude session whose own metadata lists no models.
+    public init(metadata: JSONValue?, picks: ComposerPicks, agentDefaultOverrides: [String: JSONValue], catalogue: ModelCatalogue? = nil) {
         typealias Options = ModelModeOptions
         let flavor = metadata?["flavor"]?.stringValue
         let cliVersion = metadata?["version"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
@@ -87,7 +88,8 @@ public struct ComposerModes: Equatable, Sendable {
         let availableModels = Options.availableModels(
             flavor: flavor,
             metadata: metadata,
-            selectedKey: sessionModelMode ?? (isRig ? nil : unpickedModelMode)
+            selectedKey: sessionModelMode ?? (isRig ? nil : unpickedModelMode),
+            catalogue: catalogue
         )
         let availableModes = Options.availablePermissionModes(flavor: flavor, metadata: metadata, selectedKey: picks.permissionMode)
 

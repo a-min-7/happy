@@ -249,9 +249,11 @@ public enum ModelModeOptions {
 
     /// `getAvailableModels`. Happy Agent sessions list their own catalog
     /// (keys `provider:model`), with the selected model kept, disabled, if
-    /// it left. Others prefer metadata models, then the hardcoded list
-    /// gated on the session's CLI (`metadata.version`).
-    public static func availableModels(flavor: String?, metadata: JSONValue?, selectedKey: String? = nil) -> [ModeOption] {
+    /// it left. Others prefer metadata models, then the machine's catalogue
+    /// (`catalogue`: its daemon publishes one) for a Claude session whose own
+    /// metadata lists none, then the hardcoded list gated on the session's
+    /// CLI (`metadata.version`).
+    public static func availableModels(flavor: String?, metadata: JSONValue?, selectedKey: String? = nil, catalogue: ModelCatalogue? = nil) -> [ModeOption] {
         if RigCatalog.isRigV1(metadata) {
             var models = RigCatalog.sortedForPicker(RigCatalog.models(metadata)).map { model in
                 ModeOption(
@@ -318,6 +320,12 @@ public enum ModelModeOptions {
                 )
             }
             return metadataModels
+        }
+        // A Claude session whose own metadata lists no models — started
+        // before the CLI published them — offers what its machine's daemon
+        // serves instead, which is what its turns route through.
+        if AgentDefaults.isClaude(flavor: flavor), let catalogue, !catalogue.models.isEmpty {
+            return includeConfiguredModel(flavor: flavor, models: catalogue.models, configured: selectedKey)
         }
         let models = filterModelModesForCli(
             hardcodedModelModes(flavor: flavor),

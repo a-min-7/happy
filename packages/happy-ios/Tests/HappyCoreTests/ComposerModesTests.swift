@@ -312,6 +312,25 @@ final class ModelModeOptionsTests: XCTestCase {
         XCTAssertEqual(models.last?.description, "saved model")
     }
 
+    /// A Claude session whose CLI predates the published list offers the
+    /// machine's catalogue, with the pick it had kept visible on it.
+    func testTheMachinesCatalogueFillsAClaudeListTheCLIDidNotPublish() {
+        let metadata = json(#"{ "flavor": "claude", "path": "/w" }"#)
+        let catalogue = ModelCatalogue(models: [
+            ModeOption(key: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp", name: "Qwen3.6-35B-A3B-oQ4-mtp", providerId: "wangfu", providerName: "wangfu"),
+            ModeOption(key: "DeepSeek/deepseek-flash", name: "deepseek-flash", providerId: "DeepSeek", providerName: "DeepSeek"),
+        ], defaultModel: "wangfu/Qwen3.6-35B-A3B-oQ4-mtp")
+        let models = Options.availableModels(
+            flavor: "claude", metadata: metadata, selectedKey: "claude-opus-5-5", catalogue: catalogue
+        )
+        XCTAssertEqual(models.map(\.key), [
+            "wangfu/Qwen3.6-35B-A3B-oQ4-mtp",
+            "DeepSeek/deepseek-flash",
+            "claude-opus-5-5",
+        ])
+        XCTAssertEqual(Options.groupByProvider(models).first?.key, "wangfu")
+    }
+
     func testCodexMetadataModelsGetADefaultRow() {
         let metadata = json(#"{ "models": [{ "code": "gpt-5.4", "value": "gpt-5.4", "description": "Latest" }] }"#)
         XCTAssertEqual(Options.availableModels(flavor: "codex", metadata: metadata), [
