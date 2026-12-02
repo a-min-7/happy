@@ -97,5 +97,40 @@ final class TerminalEngineTests: XCTestCase {
         XCTAssertEqual(screen.foregroundColor(for: style), screen.background)
         XCTAssertEqual(screen.backgroundColor(for: style), screen.foreground)
     }
+
+    /// The formatter normalises colours; the parser is still tested on the
+    /// colon-spelled form with an empty colourspace, should one arrive.
+    func testTheParserReadsAnEmptyColorspaceTrueColour() {
+        let style = SGR.apply("38:2::0:128:255", to: TerminalCellStyle())
+        XCTAssertEqual(style.foreground, .rgb(TerminalColor(red: 0, green: 128, blue: 255)))
+    }
+
+    func testAParameterAfterAnExtendedColourStillApplies() throws {
+        let engine = try TerminalEngine(cols: 10, rows: 2)
+        engine.write(Array("\u{1B}[38;5;196;1mx".utf8))
+        let style = try XCTUnwrap(try engine.styledScreen().runs.first?.style)
+        XCTAssertEqual(style.foreground, .palette(196))
+        XCTAssertTrue(style.bold)
+    }
+
+    func testTheCursorPlacementInTheText() throws {
+        let first = try TerminalEngine(cols: 10, rows: 3)
+        first.write(Array("abc".utf8))
+        let atEnd = try XCTUnwrap(try first.styledScreen().cursorPlacement(in: try first.styledScreen().text))
+        XCTAssertEqual(atEnd.index, 3)
+        XCTAssertTrue(atEnd.insertSpace)
+
+        let second = try TerminalEngine(cols: 10, rows: 3)
+        second.write(Array("ab\r\ncd".utf8))
+        let below = try XCTUnwrap(try second.styledScreen().cursorPlacement(in: try second.styledScreen().text))
+        XCTAssertEqual(below.index, 6)
+        XCTAssertTrue(below.insertSpace)
+
+        second.write(Array("\u{1B}[1;2H".utf8))
+        let screen = try second.styledScreen()
+        let midLine = try XCTUnwrap(screen.cursorPlacement(in: screen.text))
+        XCTAssertEqual(midLine.index, 1)
+        XCTAssertFalse(midLine.insertSpace)
+    }
 }
 #endif

@@ -396,30 +396,17 @@ final class TerminalViewController: UIViewController {
     /// foreground over the character there, or over a space where the line
     /// was trimmed.
     private static func markCursor(in text: NSMutableAttributedString, screen: TerminalStyledScreen) {
-        guard let cursor = screen.cursor, cursor.visible, text.length > 0, cursor.row >= 0, cursor.column >= 0 else { return }
-        let string = text.string as NSString
-        var start = 0
-        for _ in 0..<cursor.row {
-            guard start < string.length else { return }
-            let line = string.lineRange(for: NSRange(location: start, length: 0))
-            guard line.length > 0 else { return }
-            start = NSMaxRange(line)
-        }
-        guard start <= string.length else { return }
-        var lineEnd = start
-        while lineEnd < string.length, string.character(at: lineEnd) != 10 { lineEnd += 1 }
-        let target = min(start + cursor.column, lineEnd)
+        guard let placement = screen.cursorPlacement(in: text.string) else { return }
         let fill = screen.backgroundColor(for: TerminalCellStyle(inverse: true)) ?? screen.foreground
         let attributes: [NSAttributedString.Key: Any] = [
             .backgroundColor: Self.color(fill),
             .foregroundColor: Self.color(screen.background),
         ]
-        if target < lineEnd {
-            text.addAttributes(attributes, range: NSRange(location: target, length: 1))
-        } else {
-            // Past the line's last character (trimmed spaces): show the block
-            // where the cursor stands.
-            text.insert(NSAttributedString(string: " ", attributes: attributes), at: target)
+        let index = min(placement.index, text.length)
+        if placement.insertSpace {
+            text.insert(NSAttributedString(string: " ", attributes: attributes), at: index)
+        } else if index < text.length {
+            text.addAttributes(attributes, range: NSRange(location: index, length: 1))
         }
     }
 
