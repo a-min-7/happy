@@ -67,7 +67,7 @@ Happy may connect to third-party AI services (such as Claude, OpenAI, etc.). You
 
 ## Data and Privacy
 
-Happy collects limited, pseudonymous product analytics to measure core action success and identify bugs. We do not collect message content, code, or other encrypted session content. See our [Privacy Policy](../PRIVACY.md) for details.
+Happy collects limited, pseudonymous product analytics to measure core action success and identify bugs. We do not collect message content, code, or other encrypted session content. See our [Privacy Policy](../../PRIVACY.md) for details.
 
 ## Intellectual Property
 

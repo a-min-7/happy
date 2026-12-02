@@ -4,8 +4,9 @@ import XCTest
 
 /// Settings' About rows name the build's own project: a fork build sets
 /// `HappyLinkOrigin` in its Info.plist, so its GitHub row and its issues
-/// page are this repository's, and its legal rows point at the copies this
-/// repository carries. Every build without the key stays on upstream's.
+/// page are this repository's, and its Privacy Policy and Terms rows open
+/// the documents this repository carries. Every build without the key stays
+/// on upstream's.
 final class LinkOriginTests: XCTestCase {
     func testTheForkNamesItsOwnRepository() {
         XCTAssertEqual(Strings.Links.github(.fork).absoluteString, "https://github.com/a-min-7/happy")
