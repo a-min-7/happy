@@ -282,6 +282,27 @@ public struct TerminalStyledScreen: Equatable, Sendable {
             return palette.indices.contains(index) ? palette[index] : fallback
         }
     }
+
+    /// Where the cursor sits in `text`, the screen's own text: a UTF-16
+    /// index and whether a space must be put there (the cursor stands past
+    /// the trimmed end of its line, or below the last line with text).
+    /// Nil when the cursor is hidden.
+    public func cursorPlacement(in text: String) -> (index: Int, insertSpace: Bool)? {
+        guard let cursor, cursor.visible, cursor.row >= 0, cursor.column >= 0 else { return nil }
+        let string = text as NSString
+        var start = 0
+        for _ in 0..<cursor.row {
+            guard start < string.length else { return (string.length, true) }
+            let line = string.lineRange(for: NSRange(location: start, length: 0))
+            guard line.length > 0 else { return nil }
+            start = NSMaxRange(line)
+        }
+        var end = start
+        while end < string.length, string.character(at: end) != 10, string.character(at: end) != 13 { end += 1 }
+        let target = start + cursor.column
+        if target < end { return (target, false) }
+        return (end, true)
+    }
 }
 
 // MARK: - SGR parsing
@@ -409,11 +430,14 @@ enum SGR {
     }
 
     private static func extendedColorComplete(_ arguments: [String]) -> Bool {
-        switch arguments.first {
+        guard let kind = arguments.first else { return true }
+        switch kind {
         case "5": return arguments.count >= 2
         case "2":
             // 2;r;g;b — or 2;;r;g;b with an empty colorspace id.
-            return arguments.count >= 5 || (arguments.count >= 4 && arguments[1].isEmpty)
+            let rest = arguments.dropFirst()
+            let space = rest.first?.isEmpty == true
+            return rest.count >= (space ? 4 : 3)
         default: return true
         }
     }
