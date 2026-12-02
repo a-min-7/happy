@@ -283,25 +283,43 @@ public struct TerminalStyledScreen: Equatable, Sendable {
         }
     }
 
-    /// Where the cursor sits in `text`, the screen's own text: a UTF-16
-    /// index and whether a space must be put there (the cursor stands past
-    /// the trimmed end of its line, or below the last line with text).
-    /// Nil when the cursor is hidden.
-    public func cursorPlacement(in text: String) -> (index: Int, insertSpace: Bool)? {
+    /// Where the cursor stands in `text`, the screen's own text: the UTF-16
+    /// index it sits at and how many spaces must be inserted there first —
+    /// the trailing spaces the formatter trimmed from its line. Nil when the
+    /// cursor is hidden.
+    ///
+    /// The index is in characters, not cells, so a line of double-width
+    /// characters (CJK, emoji) puts the block early; the cell size is the
+    /// font's business, not this text's. A cursor below the last line with
+    /// text (its blank rows are trimmed too) stands at the text's end.
+    public func cursorPlacement(in text: String) -> CursorPlacement? {
         guard let cursor, cursor.visible, cursor.row >= 0, cursor.column >= 0 else { return nil }
         let string = text as NSString
         var start = 0
         for _ in 0..<cursor.row {
-            guard start < string.length else { return (string.length, true) }
+            guard start < string.length else { return CursorPlacement(index: string.length, spaces: 0) }
             let line = string.lineRange(for: NSRange(location: start, length: 0))
             guard line.length > 0 else { return nil }
             start = NSMaxRange(line)
         }
         var end = start
         while end < string.length, string.character(at: end) != 10, string.character(at: end) != 13 { end += 1 }
-        let target = start + cursor.column
-        if target < end { return (target, false) }
-        return (end, true)
+        let column = cursor.column
+        let lineLength = end - start
+        if column < lineLength { return CursorPlacement(index: start + column, spaces: 0) }
+        return CursorPlacement(index: end, spaces: column - lineLength)
+    }
+
+    /// A cursor's place in the text: `index` is where its block goes, after
+    /// `spaces` inserted spaces bring the line out to its column.
+    public struct CursorPlacement: Equatable, Sendable {
+        public var index: Int
+        public var spaces: Int
+
+        public init(index: Int, spaces: Int) {
+            self.index = index
+            self.spaces = spaces
+        }
     }
 }
 
@@ -409,9 +427,11 @@ enum SGR {
             case 49: style.background = .default
             case 90...97: style.foreground = .palette(code - 90 + 8)
             case 100...107: style.background = .palette(code - 100 + 8)
-            case 38, 48:
+            case 38, 48, 58:
                 // Extended color: the rest of this group, or the following
-                // parts when the plain spelling used semicolons.
+                // parts when the plain spelling used semicolons. 58 is the
+                // underline's color — not drawn here, but its arguments must
+                // be consumed, or `2` would read as faint and `5` as blink.
                 var arguments = Array(group.dropFirst())
                 if arguments.isEmpty {
                     while index < parts.count {
@@ -421,7 +441,8 @@ enum SGR {
                     }
                 }
                 guard let color = extendedColor(arguments) else { continue }
-                if code == 38 { style.foreground = color } else { style.background = color }
+                if code == 38 { style.foreground = color }
+                else if code == 48 { style.background = color }
             default:
                 continue
             }
