@@ -13,3 +13,4 @@ one row per run, `<date>/<run>/NN-what.png` on disk.
 | 2026-12-02 | `terminal-styling` | a terminal drawing bold red, green, underline, strikethrough, a 256-colour and an RGB word, and the cursor block | #28 |
 | 2026-12-02 | `inbox-gate` | the inbox with a session asking a question on one machine and a blocked terminal on another, then each opened | #29 |
 | 2026-12-02 | `home-tabs` | home's Sessions and Inbox tab, the inbox's empty state, and the way back | — |
+| 2026-12-02 | `machine-terminals` | the machine screen's Terminals group with the core's three agent terminals, and the inbox row for the blocked one | — |
