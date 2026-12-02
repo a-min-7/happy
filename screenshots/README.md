@@ -11,3 +11,4 @@ one row per run, `<date>/<run>/NN-what.png` on disk.
 | 2026-12-02 | `old-chat-catalogue` | a session started before the catalogue existed now offering it | #27 |
 | 2026-12-02 | `old-chat-switch` | that old session switching models without a restart, with the menu scrolled top and bottom | #27 |
 | 2026-12-02 | `terminal-styling` | a terminal drawing bold red, green, underline, strikethrough, a 256-colour and an RGB word, and the cursor block | #28 |
+| 2026-12-02 | `inbox-gate` | the inbox with a session asking a question on one machine and a blocked terminal on another, then each opened | #29 |
