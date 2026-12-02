@@ -44,6 +44,10 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
     /// The home filter's choice, as last derived.
     private var grouping: SessionListGrouping = .flat
     private var content: UIViewController?
+    /// Sessions or the inbox: home's two tabs, under the bar.
+    private let tabs = UISegmentedControl(items: [Strings.Inbox.tabSessions, Strings.Inbox.tabInbox])
+    private var showingInbox: Bool { tabs.selectedSegmentIndex == 1 }
+    private lazy var inboxController = InboxViewController(context: context, session: session)
     /// The session the main panel beside home shows, on an iPad.
     private var shownSessionId: String?
     private var preparesArchives = false
@@ -83,6 +87,13 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         }
         bottomBar.isHidden = true
         view.addSubview(bottomBar)
+        tabs.selectedSegmentIndex = 0
+        tabs.selectedSegmentTintColor = UIColor(Palette.inputBackground)
+        tabs.setTitleTextAttributes([.foregroundColor: UIColor(Palette.text)], for: .normal)
+        tabs.setTitleTextAttributes([.foregroundColor: UIColor(Palette.text)], for: .selected)
+        tabs.accessibilityIdentifier = "home-tabs"
+        tabs.addAction(UIAction { [weak self] _ in self?.tabChanged() }, for: .valueChanged)
+        view.addSubview(tabs)
         minimalBackButton()
         switcher = AccountSwitcher(context: context, controller: self)
         let pipeline = ApplyPipeline<HomeDerivation.Input, HomeDerivation.Applied, HomeUpdate>(
@@ -215,7 +226,33 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         followList()
         let room = HomeListRoom(size: view.bounds.size, safeArea: LayoutInsets(view.safeAreaInsets), control: control, standing: standing, kept: room)
         self.room = room
-        applyInsets(room.insets)
+        let tabPlan = HomeTabsLayout.plan(width: view.bounds.width, room: room)
+        if tabs.frame != tabPlan.frame { tabs.frame = tabPlan.frame }
+        applyInsets(tabPlan.insets)
+        if showingInbox {
+            // The inbox clears the switch as well as the bar.
+            let below = tabPlan.frame.maxY + HomeTabsLayout.Metrics.gap - view.safeAreaInsets.top
+            let extra = UIEdgeInsets(top: max(0, below), left: 0, bottom: 0, right: 0)
+            if inboxController.additionalSafeAreaInsets != extra { inboxController.additionalSafeAreaInsets = extra }
+        }
+        view.bringSubviewToFront(tabs)
+    }
+
+    /// Sessions or the inbox: one child shows, the other keeps its place so
+    /// an update that lands while hidden is already drawn when it returns.
+    private func tabChanged() {
+        if showingInbox, inboxController.parent == nil {
+            addChild(inboxController)
+            inboxController.view.frame = view.bounds
+            inboxController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.insertSubview(inboxController.view, at: 0)
+            inboxController.didMove(toParent: self)
+        }
+        inboxController.view.isHidden = !showingInbox
+        content?.view.isHidden = showingInbox
+        if showingInbox { view.bringSubviewToFront(inboxController.view) }
+        updateNavigation(animated: true)
+        view.setNeedsLayout()
     }
 
     private var isCurrentAccount: Bool {
@@ -351,17 +388,17 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         if floating {
             let sidebar = traitCollection.isSidebarColumn
             navigationItem.leftBarButtonItem = switcher?.barItem
-            // The phone's bar holds filter and settings (and voice): a third
-            // button squeezes the account switcher, so the inbox lives in
-            // the filter menu there. The sidebar has room for its own tray.
-            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem, .inbox: inboxItem] : [.filter: filterItem, .settings: settingsItem]
+            // The phone's bar holds filter and settings (and voice); the
+            // inbox is a tab under the bar, not a button here.
+            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem] : [.filter: filterItem, .settings: settingsItem]
+            if showingInbox { items[.filter] = nil }
             // Voice, as on an agent's home: once a computer is linked.
             if !sidebar, mayCall { items[.call] = callItem }
             bottomBar.isHidden = !sidebar
-            bottomBar.showsCompose = canCompose
+            bottomBar.showsCompose = canCompose && !showingInbox
             // The same items each time: a button rebuilt under a finger
             // drops its tap, and home updates with every connection change.
-            let toolbar = canCompose && !sidebar ? composeItems : nil
+            let toolbar = canCompose && !sidebar && !showingInbox ? composeItems : nil
             if toolbarItems != toolbar { toolbarItems = toolbar }
             navigationItem.rightBarButtonItems = HeaderBar.trailing(items)
             if navigationController?.topViewController === self { HomeToolbar.show(for: self, animated: animated) }
@@ -416,15 +453,11 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
             options: .displayInline,
             children: choices
         )
-        let inbox = UIAction(title: Strings.Inbox.open, image: UIImage(systemName: "tray.full")) { [weak self] _ in
-            guard let self else { return }
-            push(.inbox, context: self.context)
-        }
         let appearance = UIAction(title: Strings.Home.appearanceSettings, image: UIImage(systemName: "paintpalette")) { [weak self] _ in
             guard let self else { return }
             push(.settingsAppearance, context: context)
         }
-        return [inbox, grouping, UIMenu(options: .displayInline, children: [appearance])]
+        return [grouping, UIMenu(options: .displayInline, children: [appearance])]
     }
 
     /// What the title says of the account's link (`LegacyLink`): the
@@ -441,10 +474,6 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
     private var networkWatch: NetworkPathWatch?
 
     private lazy var settingsItem = HeaderBar.settingsItem { [weak self] in self?.openSettings() }
-    private lazy var inboxItem = HeaderBar.inboxItem { [weak self] in
-        guard let self else { return }
-        self.push(.inbox, context: self.context)
-    }
     private lazy var callItem = HeaderBar.callItem { [weak self] in self?.startCall() }
 
     /// A call has something to talk about once a computer is linked.

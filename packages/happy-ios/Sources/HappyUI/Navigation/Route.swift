@@ -19,9 +19,6 @@ enum Route: Hashable {
     case sessionMessage(id: String, messageId: String, file: String? = nil)
     case textSelection(text: String)
 
-    /// Everything that waits on a person, across machines.
-    case inbox
-
     // Starting work
     case newSession(machineId: String?, path: String?, prompt: String?)
     case machine(id: String)
@@ -73,8 +70,6 @@ enum Screens {
             return TextSelectionViewController(text: text)
         case .sessionFiles:
             return PlaceholderViewController(title: "")
-        case .inbox:
-            return InboxViewController(context: context, session: session)
         case .machine(let id):
             return MachineViewController(context: context, session: session, machineId: id)
         case .terminal(let machineId, let address):
