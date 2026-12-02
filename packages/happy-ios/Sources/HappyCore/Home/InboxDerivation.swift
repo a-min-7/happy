@@ -120,7 +120,7 @@ public enum InboxDerivation {
             item.machineId == nil || machines[item.machineId!] == nil
         }
         if !unplaced.isEmpty {
-            sections.append(InboxSection(machineId: nil, machineName: "", items: ordered(unplaced)))
+            sections.append(InboxSection(machineId: nil, machineName: "Unknown machine", items: ordered(unplaced)))
         }
         return sections.sorted { first, second in
             if first.rank != second.rank { return first.rank < second.rank }
@@ -138,8 +138,13 @@ public enum InboxDerivation {
         switch state {
         case .permissionRequired: reason = .permission
         case .inputRequired: reason = .question
-        case .waiting where session.unread: reason = .unread
-        case .disconnected, .thinking, .waiting: return nil
+        case .waiting, .thinking:
+            // A reply is unread until someone reads it, even while the next
+            // turn is already running.
+            guard session.unread else { return nil }
+            reason = .unread
+        case .disconnected:
+            return nil
         }
         let place = SessionPlace(session, projects: projects)
         let subtitle = [place.workspaceName, place.projectName]
@@ -166,7 +171,9 @@ public enum InboxDerivation {
         } else if terminal.isDone {
             if terminal.since > 0, now - terminal.since > InboxRules.staleDoneAfter { return nil }
             reason = .done
-        } else if terminal.isWorking, let seen = terminal.seenTurn, terminal.turn > seen {
+        } else if terminal.isWorking, terminal.turn > (terminal.seenTurn ?? -1) {
+            // No seen label means nobody is known to have looked, which is
+            // not the same as having looked.
             reason = .working
         } else {
             return nil

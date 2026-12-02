@@ -351,7 +351,10 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
         if floating {
             let sidebar = traitCollection.isSidebarColumn
             navigationItem.leftBarButtonItem = switcher?.barItem
-            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem, .inbox: inboxItem] : [.filter: filterItem, .settings: settingsItem, .inbox: inboxItem]
+            // The phone's bar holds filter and settings (and voice): a third
+            // button squeezes the account switcher, so the inbox lives in
+            // the filter menu there. The sidebar has room for its own tray.
+            var items: [HeaderBar.Trailing: UIBarButtonItem] = sidebar ? [.filter: filterItem, .inbox: inboxItem] : [.filter: filterItem, .settings: settingsItem]
             // Voice, as on an agent's home: once a computer is linked.
             if !sidebar, mayCall { items[.call] = callItem }
             bottomBar.isHidden = !sidebar
@@ -413,11 +416,15 @@ public final class LegacyHomeViewController: UIViewController, ComposeHosting {
             options: .displayInline,
             children: choices
         )
+        let inbox = UIAction(title: Strings.Inbox.open, image: UIImage(systemName: "tray.full")) { [weak self] _ in
+            guard let self else { return }
+            push(.inbox, context: self.context)
+        }
         let appearance = UIAction(title: Strings.Home.appearanceSettings, image: UIImage(systemName: "paintpalette")) { [weak self] _ in
             guard let self else { return }
             push(.settingsAppearance, context: context)
         }
-        return [grouping, UIMenu(options: .displayInline, children: [appearance])]
+        return [inbox, grouping, UIMenu(options: .displayInline, children: [appearance])]
     }
 
     /// What the title says of the account's link (`LegacyLink`): the
