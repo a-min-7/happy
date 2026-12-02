@@ -17,17 +17,23 @@ public struct ChatSessionState: Equatable, Sendable {
     public var dataReady: Bool
     /// The machine a stopped session ran on, for whether it can be resumed.
     public var machine: MachineRecord?
+    /// What the session's machine offers the model chip, from its daemon's
+    /// published catalogue. A session started before the CLI published its
+    /// own list still gets one, and a pick sends that catalogue's id with
+    /// the next message, which the turn loop applies.
+    public var catalogue: ModelCatalogue?
     /// A stopped session's "last seen" as the composer's status shows it,
     /// at the presence clock (`HomeSnapshot.presenceNow`). It changes only
     /// when the shown text does, so the clock moving changes nothing else.
     public var lastSeen: ComposerStatus.LastSeen?
     public var avatarImage: AvatarImageSource?
 
-    public init(record: SessionRecord?, settings: AccountSettings, dataReady: Bool = false, machine: MachineRecord? = nil, lastSeen: ComposerStatus.LastSeen? = nil, avatarImage: AvatarImageSource? = nil) {
+    public init(record: SessionRecord?, settings: AccountSettings, dataReady: Bool = false, machine: MachineRecord? = nil, catalogue: ModelCatalogue? = nil, lastSeen: ComposerStatus.LastSeen? = nil, avatarImage: AvatarImageSource? = nil) {
         self.record = record
         self.settings = settings
         self.dataReady = dataReady
         self.machine = machine
+        self.catalogue = catalogue
         self.lastSeen = lastSeen
         self.avatarImage = avatarImage
     }
@@ -65,12 +71,17 @@ extension ChatSessionState {
         let stopped = record.map { SessionState($0) == .disconnected } ?? false
         // Only a stopped session needs its machine, for resuming.
         let machineId = stopped ? record?.metadata?["machineId"]?.stringValue : nil
+        // Every session's machine is asked for its catalogue: a session whose
+        // CLI predates the published list still offers what its host serves.
+        let machine = record?.metadata?["machineId"]?.stringValue
+            .flatMap { id in snapshot.machines.machines.first { $0.id == id } }
         let clock = snapshot.presenceNow ?? now ?? Int64(Date().timeIntervalSince1970 * 1000)
         self.init(
             record: record.map(Self.rendered),
             settings: Self.rendered(AccountSettings(snapshot.settings)),
             dataReady: snapshot.sessionsSynced || !snapshot.sessions.isEmpty,
             machine: machineId.flatMap { id in snapshot.machines.machines.first { $0.id == id } }.map(Self.rendered),
+            catalogue: ModelCatalogue.from(daemonState: machine?.daemonState),
             lastSeen: stopped ? record.map { ComposerStatus.lastSeen(activeAt: $0.activeAt, now: clock) } : nil,
             avatarImage: record.flatMap { record in
                 AvatarImageSource.resolve(record, project: snapshot.projects.first { $0.id == record.projectReference })

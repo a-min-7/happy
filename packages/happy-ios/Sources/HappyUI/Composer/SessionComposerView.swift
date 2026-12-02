@@ -532,7 +532,8 @@ final class SessionComposerView: UIView, ChatComposerView, AgentInputCardDelegat
         modes = ComposerModes(
             metadata: state?.session.record?.metadata,
             picks: picks,
-            agentDefaultOverrides: state?.session.settings.agentDefaultOverrides ?? [:]
+            agentDefaultOverrides: state?.session.settings.agentDefaultOverrides ?? [:],
+            catalogue: state?.session.catalogue
         )
     }
 
